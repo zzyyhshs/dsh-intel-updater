@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH Intel Mac updater",
+    "description": "While enabled, checks GitHub Releases in zzyyhshs/deepseek-harness, automatically downloads and verifies newer Intel Mac DSH builds, and adds an Update button in the sidebar once a build is ready. Clicking Update installs it; by default DSH then quits, replaces the app, and reopens automatically. A DSH updates settings page provides a manual Check for updates button. Updates are unsigned and not notarized; downloads come from GitHub."
+  }
+}

@@ -1,0 +1,427 @@
+// Client half of the DSH Intel Mac updater.
+// Adds a Settings section, a manual Check button, and a sidebar Update button
+// that appears only after a verified newer DMG has been downloaded.
+window.__ModuleLoader__.load({
+  id: '@local/dsh-intel-updater',
+  factory(require) {
+    const React = require('react')
+    const { useSyncExternalStore } = React
+    const h = React.createElement
+    const NS = 'dshIntelUpdater'
+    const ROUTE = '/dsh-intel-updater'
+    const zh = {
+      nav: 'DSH 更新',
+      title: 'DSH Intel Mac 更新',
+      intro: '插件启用时会自动检查 GitHub Releases，并在发现新版本后下载、校验安装包。出现“更新”按钮后，点击它才会安装；安装完成后默认自动退出并重启 DSH。没有新版本时不会显示该按钮。',
+      running: '正在运行',
+      onDisk: '磁盘上的应用',
+      latest: '最新版本',
+      check: '检查更新',
+      checking: '正在检查…',
+      update: '更新',
+      updating: '正在更新…',
+      updateTitle: '安装已下载的新版本（退出 DSH 后完成）',
+      updateTitleAuto: '安装已下载的新版本并自动重启 DSH',
+      loading: '正在读取更新状态…',
+      notChecked: '尚未检查更新。',
+      upToDate: '已是最新版本（{version}）。',
+      downloading: '发现新版本 {version}，正在自动下载并校验…',
+      updateReady: '新版本 {version} 已下载并校验。点击左下角“更新”按钮安装。',
+      updateReadyAuto: '新版本 {version} 已下载并校验。点击左下角“更新”按钮后，DSH 会自动退出并重启完成更新。',
+      installing: '已开始安装 {version}，退出并重新打开 DSH 后完成。',
+      installingAuto: '已开始安装 {version}，DSH 将自动退出并重启。',
+      pendingRestart: '{version} 已安装到磁盘，请退出并重新打开 DSH 完成更新。',
+      cancelled: '已取消版本 {version} 的自动下载；点击“检查更新”可以重试。',
+      noRelease: '没有找到完整的 Intel Mac 版本。',
+      checkFailed: '检查更新失败。',
+      unknown: '未知',
+    }
+    const en = {
+      nav: 'DSH updates',
+      title: 'DSH Intel Mac updates',
+      intro: 'While this plugin is enabled, it checks GitHub Releases automatically and downloads and verifies new Intel builds. An update is installed only after you click Update in the sidebar; by default DSH then quits and restarts automatically. The button is hidden when no newer version is available.',
+      running: 'Running',
+      onDisk: 'On-disk app',
+      latest: 'Latest release',
+      check: 'Check for updates',
+      checking: 'Checking…',
+      update: 'Update',
+      updating: 'Updating…',
+      updateTitle: 'Install the downloaded update (finishes after DSH exits)',
+      updateTitleAuto: 'Install the downloaded update and restart DSH automatically',
+      loading: 'Reading update status…',
+      notChecked: 'Updates have not been checked yet.',
+      upToDate: 'Up to date ({version}).',
+      downloading: 'New version {version} found; downloading and verifying…',
+      updateReady: 'Version {version} is downloaded and verified. Click Update in the sidebar to install it.',
+      updateReadyAuto: 'Version {version} is downloaded and verified. Click Update in the sidebar; DSH will automatically quit and restart to finish.',
+      installing: 'Installing {version}; quit and reopen DSH to finish.',
+      installingAuto: 'Installing {version}; DSH will quit and restart automatically.',
+      pendingRestart: '{version} is installed on disk. Quit and reopen DSH to finish the update.',
+      cancelled: 'Automatic download of {version} was cancelled. Check for updates to retry.',
+      noRelease: 'No complete Intel Mac release was found.',
+      checkFailed: 'Checking for updates failed.',
+      unknown: 'unknown',
+    }
+
+    const CSS = `
+      .dsi-page {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+        width: 100%;
+        max-width: 720px;
+        min-width: 0;
+        color: var(--dsw-alias-label-primary);
+      }
+      .dsi-title {
+        margin: 0;
+        font-size: 18px;
+        line-height: 28px;
+        font-weight: 500;
+        color: var(--dsw-alias-label-primary);
+      }
+      .dsi-intro {
+        margin: 0;
+        font-size: 14px;
+        line-height: 22px;
+        color: var(--dsw-alias-label-tertiary);
+        overflow-wrap: anywhere;
+      }
+      .dsi-card {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        min-width: 0;
+        padding: 16px;
+        border: 0.5px solid var(--dsw-alias-border-l1);
+        border-radius: var(--dsw-radius-xl);
+        background: var(--dsw-alias-bg-layer-1);
+      }
+      .dsi-rows {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin: 0;
+      }
+      .dsi-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 16px;
+        font-size: 13px;
+        line-height: 20px;
+      }
+      .dsi-row dt {
+        flex: none;
+        color: var(--dsw-alias-label-secondary);
+      }
+      .dsi-row dd {
+        min-width: 0;
+        margin: 0;
+        text-align: right;
+        overflow-wrap: anywhere;
+        font-variant-numeric: tabular-nums;
+        color: var(--dsw-alias-label-primary);
+      }
+      .dsi-status {
+        margin: 0;
+        font-size: 13px;
+        line-height: 20px;
+        color: var(--dsw-alias-label-secondary);
+        overflow-wrap: anywhere;
+      }
+      .dsi-error {
+        margin: 0;
+        font-size: 13px;
+        line-height: 20px;
+        color: var(--dsw-alias-state-error-primary);
+        overflow-wrap: anywhere;
+      }
+      .dsi-actions {
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+      .dsi-button {
+        box-sizing: border-box;
+        height: 36px;
+        padding: 0 14px;
+        border: 0.5px solid var(--dsw-alias-border-l3);
+        border-radius: var(--dsw-radius-md);
+        background: transparent;
+        color: var(--dsw-alias-label-primary);
+        font-family: inherit;
+        font-size: 14px;
+        line-height: 22px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      @media (hover: hover) {
+        .dsi-button:hover:not(:disabled) {
+          background: var(--dsw-alias-interactive-bg-hover);
+        }
+      }
+      .dsi-button:focus-visible,
+      .dsi-foot-button:focus-visible {
+        outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+        outline-offset: 2px;
+      }
+      .dsi-button:disabled,
+      .dsi-foot-button:disabled {
+        cursor: not-allowed;
+        opacity: 0.55;
+      }
+      .dsi-foot {
+        flex: none;
+        display: flex;
+        align-items: center;
+        width: 100%;
+        height: 42px;
+        margin: 8px 0 0;
+      }
+      .dsi-foot-button {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        width: calc(100% + 4px);
+        height: 42px;
+        margin: 0 -2px;
+        padding: 0 10px 0 8px;
+        box-sizing: border-box;
+        border: none;
+        border-radius: var(--dsw-radius-md);
+        background: transparent;
+        color: var(--dsw-alias-label-primary);
+        font-family: inherit;
+        font-size: 14px;
+        line-height: 22px;
+        cursor: pointer;
+        overflow: hidden;
+      }
+      @media (hover: hover) {
+        .dsi-foot-button:hover:not(:disabled) {
+          background: var(--dsw-alias-interactive-bg-hover);
+        }
+      }
+      .dsi-foot-label {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .dsi-foot.dsi-foot-rail {
+        width: 36px;
+        height: 36px;
+        margin: 0;
+      }
+      .dsi-foot-rail .dsi-foot-button {
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        margin: 0;
+        padding: 0;
+        gap: 0;
+        border-radius: 50%;
+      }
+    `
+
+    function UpdaterIcon({ size = 16 }) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true,
+      },
+      h('rect', { x: '1.5', y: '1.5', width: '13', height: '13', rx: '3.5', stroke: 'currentColor', strokeWidth: '1.25' }),
+      h('path', {
+        d: 'M8 4.9v6.1M5.4 8.4 8 11l2.6-2.6', stroke: 'currentColor', strokeWidth: '1.35',
+        strokeLinecap: 'round', strokeLinejoin: 'round',
+      }))
+    }
+
+    function createStore() {
+      let snapshot = { status: null, loading: true, error: null, action: null }
+      const listeners = new Set()
+      let active = false
+      let timer = null
+      let sequence = 0
+      const emit = () => { for (const listener of [...listeners]) listener() }
+      const set = (patch) => { snapshot = { ...snapshot, ...patch }; emit() }
+      const refresh = async () => {
+        if (!active) return
+        const current = ++sequence
+        try {
+          const response = await fetch(`${ROUTE}/status`, {
+            credentials: 'same-origin',
+            headers: { accept: 'application/json' },
+          })
+          if (!response.ok) throw new Error(`HTTP ${response.status}`)
+          const status = await response.json()
+          if (current !== sequence) return
+          set({ status, loading: false, error: null })
+        } catch (error) {
+          if (current !== sequence) return
+          set({ loading: false, error: error instanceof Error ? error.message : String(error) })
+        }
+      }
+      const post = async (path, action) => {
+        set({ action, error: null })
+        try {
+          const response = await fetch(`${ROUTE}${path}`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { accept: 'application/json', 'x-dsh-intel-updater': '1' },
+          })
+          const data = await response.json().catch(() => ({}))
+          if (!response.ok || data.ok === false) {
+            throw new Error(typeof data.error === 'string' ? data.error : `HTTP ${response.status}`)
+          }
+          if (data.status !== null && typeof data.status === 'object') set({ status: data.status, loading: false })
+          else await refresh()
+          return data.message
+        } catch (error) {
+          set({ error: error instanceof Error ? error.message : String(error) })
+          throw error
+        } finally {
+          set({ action: null })
+        }
+      }
+      return {
+        getSnapshot: () => snapshot,
+        subscribe: (listener) => {
+          listeners.add(listener)
+          return () => { listeners.delete(listener) }
+        },
+        start: () => {
+          if (active) return
+          active = true
+          void refresh()
+          timer = window.setInterval(() => {
+            if (!document.hidden) void refresh()
+          }, 5000)
+        },
+        stop: () => {
+          active = false
+          if (timer !== null) {
+            window.clearInterval(timer)
+            timer = null
+          }
+        },
+        refresh,
+        check: () => post('/check', 'checking'),
+        update: () => post('/update', 'updating'),
+      }
+    }
+
+    return {
+      inject: ['slots', 'locale'],
+      apply(ctx) {
+        const store = createStore()
+        const boundT = ctx.locale.bind(NS)
+
+        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'intel-updater: dictionaries')
+        ctx.effect(() => {
+          const style = document.createElement('style')
+          style.dataset.dshPlugin = 'dsh-intel-updater'
+          style.textContent = CSS
+          document.head.appendChild(style)
+          return () => style.remove()
+        }, 'intel-updater: styles')
+        ctx.effect(() => {
+          store.start()
+          return () => store.stop()
+        }, 'intel-updater: status polling')
+
+        function statusText(status, snap, t) {
+          if (snap.action === 'checking') return t('checking')
+          if (snap.action === 'updating') return t('updating')
+          if (status === null) return t('loading')
+          if (status.pendingRestartVersion !== null) return t('pendingRestart', { version: status.pendingRestartVersion })
+          if (status.helperRunning) return t(status.relaunchAfterInstall ? 'installingAuto' : 'installing', { version: status.stagedVersion ?? status.latestVersion ?? '' })
+          if (status.updateReady) return t(status.relaunchAfterInstall ? 'updateReadyAuto' : 'updateReady', { version: status.stagedVersion })
+          if (status.lastCheckResult === 'checking') return t('checking')
+          if (status.lastCheckResult === 'error') return status.lastCheckError ?? t('checkFailed')
+          if (status.latestIsNewer) return t('downloading', { version: status.latestVersion ?? '' })
+          if (status.lastCheckResult === 'cancelled') return t('cancelled', { version: status.cancelledVersion ?? '' })
+          if (status.lastCheckResult === 'up-to-date') return t('upToDate', { version: status.onDiskVersion ?? '' })
+          if (status.lastCheckResult === 'no-release') return t('noRelease')
+          return t('notChecked')
+        }
+
+        function UpdatesSection(props) {
+          const t = props.t ?? boundT
+          const snap = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+          const status = snap.status
+          const checking = snap.action === 'checking' || status?.lastCheckResult === 'checking'
+          const busy = snap.action !== null
+          return h('div', { className: 'dsi-page' },
+            h('h2', { className: 'dsi-title' }, t('title')),
+            h('p', { className: 'dsi-intro' }, t('intro')),
+            h('div', { className: 'dsi-card' },
+              h('dl', { className: 'dsi-rows' },
+                h('div', { className: 'dsi-row' }, h('dt', null, t('running')), h('dd', null, status?.runningVersion ?? t('unknown'))),
+                h('div', { className: 'dsi-row' }, h('dt', null, t('onDisk')), h('dd', null, status?.onDiskVersion ?? t('unknown'))),
+                h('div', { className: 'dsi-row' }, h('dt', null, t('latest')), h('dd', null, status?.latestVersion ?? t('unknown')))),
+              h('p', { className: 'dsi-status', role: 'status' }, statusText(status, snap, t)),
+              snap.error === null ? null : h('p', { className: 'dsi-error', role: 'alert' }, snap.error),
+              h('div', { className: 'dsi-actions' },
+                h('button', {
+                  type: 'button',
+                  className: 'dsi-button',
+                  disabled: busy || checking,
+                  onClick: () => { void store.check().catch(() => {}) },
+                }, checking ? t('checking') : t('check')))
+            ))
+        }
+
+        function UpdateFooterButton(props) {
+          const t = props.t ?? boundT
+          const snap = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+          const status = snap.status
+          if (status === null || status.updateReady !== true) return null
+          const busy = snap.action === 'updating'
+          const updateTitle = status.relaunchAfterInstall ? t('updateTitleAuto') : t('updateTitle')
+          const title = snap.error === null ? updateTitle : `${updateTitle}: ${snap.error}`
+          return h('div', { className: props.wide ? 'dsi-foot' : 'dsi-foot dsi-foot-rail' },
+            h('button', {
+              type: 'button',
+              className: 'dsi-foot-button',
+              title,
+              'aria-label': t('update'),
+              'aria-busy': busy ? 'true' : undefined,
+              disabled: busy,
+              onClick: () => { void store.update().catch(() => {}) },
+            },
+            h(UpdaterIcon, { size: props.wide ? 16 : 18 }),
+            props.wide ? h('span', { className: 'dsi-foot-label' }, busy ? t('updating') : t('update')) : null))
+        }
+
+        function SettingsIcon(props) {
+          return h(UpdaterIcon, { size: props.size ?? 16 })
+        }
+
+        ctx.slots.inject('settings.section', () => ctx.slots.register({
+          name: 'settings.section',
+          id: 'intel-updater',
+          order: 40,
+          label: () => boundT('nav'),
+          locale: NS,
+        }, UpdatesSection))
+
+        ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+          name: 'settings.section.icon',
+          id: 'intel-updater',
+          label: () => boundT('nav'),
+        }, SettingsIcon))
+
+        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+          name: 'sidebar.footer.action',
+          id: 'intel-updater',
+          order: 10,
+          label: () => boundT('update'),
+          locale: NS,
+        }, UpdateFooterButton))
+      },
+    }
+  },
+})

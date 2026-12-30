@@ -1,0 +1,9 @@
+- insert:
+    - id: dsh-intel-updater
+      name: '@local/dsh-intel-updater'
+      config:
+        repository: zzyyhshs/deepseek-harness
+        checkOnStartup: true
+        startupDelaySeconds: 20
+        checkIntervalMinutes: 60
+        relaunchAfterInstall: true
