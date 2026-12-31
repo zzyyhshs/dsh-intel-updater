@@ -8,7 +8,7 @@
 
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { appendFile, chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { appendFile, chmod, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { execFile, execFileSync, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { pipeline } from 'node:stream/promises'
@@ -16,21 +16,34 @@ import { Readable } from 'node:stream'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { candidateFromRelease, compareVersions, isNewerVersion, isPrereleaseVersion, parseChecksums, sourceForIntelDmg } from './lib.js'
+import { candidateFromRelease, compareVersions, isNewerVersion, isPrereleaseVersion, latestPluginRelease, parseChecksums, sourceForIntelDmg } from './lib.js'
 
 export const name = 'dsh-intel-updater'
 export const inject = ['tools']
 
 const execFileAsync = promisify(execFile)
 const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url))
-const USER_AGENT = 'dsh-intel-updater/0.3.0'
+const USER_AGENT = 'dsh-intel-updater/0.4.0'
+const PLUGIN_PACKAGE_NAME = '@local/dsh-intel-updater'
+const PLUGIN_REQUIRED_FILES = [
+  'index.js',
+  'client.js',
+  'lib.js',
+  'apply-update.sh',
+  'package.json',
+  'cordis.patch.yml',
+  'locale/en.json',
+  'locale/zh.json',
+]
 const DEFAULT_CONFIG = Object.freeze({
   repository: 'zzyyhshs/deepseek-harness',
+  pluginRepository: 'zzyyhshs/dsh-intel-updater',
   checkOnStartup: true,
   startupDelaySeconds: 20,
   checkIntervalMinutes: 60,
   relaunchAfterInstall: true,
   useAlpha: false,
+  pluginAutoUpdate: false,
   appPath: '',
 })
 const CHECKER_INTERVAL_LIMIT_MS = 28 * 24 * 60 * 60 * 1000
@@ -56,14 +69,16 @@ async function resolveSchemaFactory() {
 
 const SchemaFactory = await resolveSchemaFactory()
 
-/** Validated plugin configuration; `useAlpha` is volatile so the Settings switch applies live. */
+/** Validated plugin configuration; `useAlpha` and `pluginAutoUpdate` are volatile so switches apply live. */
 export const Config = SchemaFactory === null ? undefined : SchemaFactory.object({
   repository: SchemaFactory.string().default(DEFAULT_CONFIG.repository),
+  pluginRepository: SchemaFactory.string().default(DEFAULT_CONFIG.pluginRepository),
   checkOnStartup: SchemaFactory.boolean().default(DEFAULT_CONFIG.checkOnStartup),
   startupDelaySeconds: SchemaFactory.number().default(DEFAULT_CONFIG.startupDelaySeconds),
   checkIntervalMinutes: SchemaFactory.number().default(DEFAULT_CONFIG.checkIntervalMinutes),
   relaunchAfterInstall: SchemaFactory.boolean().default(DEFAULT_CONFIG.relaunchAfterInstall),
   useAlpha: SchemaFactory.boolean().default(DEFAULT_CONFIG.useAlpha).volatile(),
+  pluginAutoUpdate: SchemaFactory.boolean().default(DEFAULT_CONFIG.pluginAutoUpdate).volatile(),
   appPath: SchemaFactory.string().default(DEFAULT_CONFIG.appPath),
 })
 
@@ -101,14 +116,21 @@ function resolveSettings(config) {
   const repository = typeof input.repository === 'string' && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(input.repository.trim())
     ? input.repository.trim()
     : DEFAULT_CONFIG.repository
+  const pluginRepository = typeof input.pluginRepository === 'string' && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(input.pluginRepository.trim())
+    ? input.pluginRepository.trim()
+    : DEFAULT_CONFIG.pluginRepository
   return {
     repository,
+    pluginRepository,
     checkOnStartup: boolValue(input.checkOnStartup, DEFAULT_CONFIG.checkOnStartup),
     startupDelaySeconds: numberValue(input.startupDelaySeconds, DEFAULT_CONFIG.startupDelaySeconds, 0, 3600),
     checkIntervalMinutes: numberValue(input.checkIntervalMinutes, DEFAULT_CONFIG.checkIntervalMinutes, 1, 40320),
     relaunchAfterInstall: boolValue(input.relaunchAfterInstall, DEFAULT_CONFIG.relaunchAfterInstall),
     get useAlpha() {
       return readBooleanSetting(input.useAlpha, DEFAULT_CONFIG.useAlpha)
+    },
+    get pluginAutoUpdate() {
+      return readBooleanSetting(input.pluginAutoUpdate, DEFAULT_CONFIG.pluginAutoUpdate)
     },
     appPath: typeof input.appPath === 'string' ? input.appPath.trim() : '',
   }
@@ -188,6 +210,17 @@ function emptyState() {
     cancelledVersion: null,
     pendingRestartVersion: null,
     pendingRestartAt: null,
+    pluginLastCheckAt: null,
+    pluginLastCheckResult: null,
+    pluginLastCheckError: null,
+    pluginLatestVersion: null,
+    pluginLatestTag: null,
+    pluginLatestPublishedAt: null,
+    pluginUpdatedAt: null,
+    pluginUpdatedFrom: null,
+    pluginUpdatedTo: null,
+    pluginBackupPath: null,
+    pluginLastUpdateResult: null,
   }
 }
 
@@ -216,9 +249,14 @@ class IntelUpdater {
     this.logPath = join(this.cacheDir, 'update.log')
     this.lastApplyPath = join(this.cacheDir, 'last-apply.log')
     this.releasesCachePath = join(this.cacheDir, 'releases-cache.json')
+    this.pluginReleasesCachePath = join(this.cacheDir, 'plugin-releases-cache.json')
+    this.pluginDownloadsDir = join(this.cacheDir, 'plugin-downloads')
+    this.pluginBackupsDir = join(this.cacheDir, 'plugin-backups')
     this.helperPath = join(PLUGIN_DIR, 'apply-update.sh')
     this.appPath = settings.appPath !== '' ? resolve(settings.appPath) : detectAppPath()
     this.runningCheck = null
+    this.runningPluginCheck = null
+    this.pluginUpdating = false
     this.disabled = false
     this.supported = process.platform === 'darwin' && process.arch === 'x64'
   }
@@ -227,6 +265,8 @@ class IntelUpdater {
     await mkdir(this.cacheDir, { recursive: true, mode: 0o700 })
     await mkdir(this.downloadsDir, { recursive: true, mode: 0o700 })
     await mkdir(this.backupsDir, { recursive: true, mode: 0o700 })
+    await mkdir(this.pluginDownloadsDir, { recursive: true, mode: 0o700 })
+    await mkdir(this.pluginBackupsDir, { recursive: true, mode: 0o700 })
   }
 
   async log(message) {
@@ -306,7 +346,7 @@ class IntelUpdater {
         throw new Error(`Download failed with HTTP ${response.status} ${response.statusText}`)
       }
       const declaredLength = Number(response.headers.get('content-length') ?? '0')
-      if (declaredLength > 4 * 1024 * 1024 * 1024) throw new Error('Refusing an unexpectedly large DMG download')
+      if (declaredLength > 4 * 1024 * 1024 * 1024) throw new Error('Refusing an unexpectedly large download')
       await pipeline(Readable.fromWeb(response.body), createWriteStream(temporary, { mode: 0o600 }))
       return temporary
     } catch (error) {
@@ -348,6 +388,374 @@ class IntelUpdater {
     const hash = createHash('sha256')
     for await (const chunk of createReadStream(path)) hash.update(chunk)
     return hash.digest('hex')
+  }
+
+  async readPluginVersion() {
+    try {
+      const manifest = JSON.parse(await readFile(join(PLUGIN_DIR, 'package.json'), 'utf8'))
+      return typeof manifest?.version === 'string' && manifest.version.trim() !== '' ? manifest.version.trim() : null
+    } catch {
+      return null
+    }
+  }
+
+  async fetchPluginReleases() {
+    const url = `https://api.github.com/repos/${this.settings.pluginRepository}/releases?per_page=20`
+    let cached
+    try {
+      const parsed = JSON.parse(await readFile(this.pluginReleasesCachePath, 'utf8'))
+      if (parsed !== null && typeof parsed === 'object' && typeof parsed.etag === 'string' && Array.isArray(parsed.releases)) {
+        cached = parsed
+      }
+    } catch {
+      // A missing or unreadable cache falls back to a full request.
+    }
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(new Error('Request timed out')), 30_000)
+    try {
+      const headers = {
+        'User-Agent': USER_AGENT,
+        Accept: 'application/vnd.github+json, */*',
+        'Accept-Encoding': 'identity',
+        ...(cached === undefined ? {} : { 'If-None-Match': cached.etag }),
+      }
+      const response = await fetch(url, { redirect: 'follow', signal: controller.signal, headers })
+      if (response.status === 304 && cached !== undefined) return cached.releases
+      const text = await response.text()
+      if (!response.ok) {
+        if ((response.status === 403 || response.status === 429) && /rate limit/i.test(text)) {
+          const reset = Number(response.headers.get('x-ratelimit-reset') ?? '')
+          const retryAfter = Number(response.headers.get('retry-after') ?? '')
+          const when = Number.isFinite(reset) && reset > 0
+            ? new Date(reset * 1000).toISOString()
+            : (Number.isFinite(retryAfter) && retryAfter > 0 ? new Date(Date.now() + retryAfter * 1000).toISOString() : 'later')
+          throw new Error(`GitHub API rate limit reached; next request should work after ${when}`)
+        }
+        throw new Error(`Request failed with HTTP ${response.status}: ${text.slice(0, 240)}`)
+      }
+      let releases
+      try {
+        releases = JSON.parse(text)
+      } catch {
+        throw new Error('GitHub returned invalid JSON')
+      }
+      if (!Array.isArray(releases)) throw new Error('GitHub release response is not a list')
+      const etag = response.headers.get('etag')
+      if (typeof etag === 'string' && etag !== '') {
+        await writeFile(this.pluginReleasesCachePath, `${JSON.stringify({ etag, releases })}\n`, { mode: 0o600 }).catch(() => {})
+      }
+      return releases
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  /** Copy plugin files into a destination, excluding git metadata and the data dir. */
+  async copyPluginFiles(destination) {
+    await cp(PLUGIN_DIR, destination, {
+      recursive: true,
+      force: true,
+      filter: (source) => {
+        const relative = source.slice(PLUGIN_DIR.length).replace(/^[/\\]+/, '')
+        if (relative === '') return true
+        const top = relative.split(/[/\\]/)[0]
+        return top !== '.git' && top !== 'node_modules' && top !== '.DS_Store'
+      },
+    })
+  }
+
+  async extractPluginTarball(tarballPath, destination) {
+    const extractDir = await mkdtemp(join(this.cacheDir, 'plugin-extract-'))
+    try {
+      await execFileAsync('/usr/bin/tar', ['-xzf', tarballPath, '-C', extractDir], { timeout: 120_000 })
+      const entries = (await readdir(extractDir, { withFileTypes: true })).filter((entry) => entry.isDirectory())
+      if (entries.length !== 1) throw new Error('Plugin release archive does not contain a single root directory')
+      const root = join(extractDir, entries[0].name)
+      await rm(destination, { recursive: true, force: true }).catch(() => {})
+      await cp(root, destination, { recursive: true, force: true })
+      return true
+    } finally {
+      await rm(extractDir, { recursive: true, force: true }).catch(() => {})
+    }
+  }
+
+  async validateExtractedPlugin(dir, expectedVersion) {
+    const manifestPath = join(dir, 'package.json')
+    let manifest
+    try {
+      manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+    } catch {
+      throw new Error('Downloaded plugin has no readable package.json')
+    }
+    if (manifest?.name !== PLUGIN_PACKAGE_NAME) {
+      throw new Error(`Downloaded plugin package name is ${String(manifest?.name)}, expected ${PLUGIN_PACKAGE_NAME}`)
+    }
+    if (manifest?.version !== expectedVersion) {
+      throw new Error(`Downloaded plugin version is ${String(manifest?.version)}, expected ${expectedVersion}`)
+    }
+    for (const relative of PLUGIN_REQUIRED_FILES) {
+      if (!(await fileExists(join(dir, relative)))) {
+        throw new Error(`Downloaded plugin is missing required file ${relative}`)
+      }
+    }
+    await stat(join(dir, 'apply-update.sh'))
+    return manifest
+  }
+
+  /** Install an already extracted and validated plugin copy over PLUGIN_DIR, preserving .git. */
+  async replacePluginFiles(stagedDir, previousVersion, newVersion) {
+    const backupDir = join(this.pluginBackupsDir, `previous-${Date.now()}`)
+    await this.copyPluginFiles(backupDir)
+    const targetRoot = join(PLUGIN_DIR, '.plugin-update-target')
+    try {
+      await rm(targetRoot, { recursive: true, force: true })
+      await cp(stagedDir, targetRoot, { recursive: true, force: true })
+      if (!(await fileExists(join(targetRoot, 'package.json')))) throw new Error('Staged plugin copy is incomplete')
+      const preserve = new Set(['.git', 'node_modules', '.DS_Store', '.plugin-update-target'])
+      const currentEntries = await readdir(PLUGIN_DIR, { withFileTypes: true })
+      for (const entry of currentEntries) {
+        if (preserve.has(entry.name)) continue
+        await rm(join(PLUGIN_DIR, entry.name), { recursive: true, force: true })
+      }
+      const stagedEntries = await readdir(targetRoot, { withFileTypes: true })
+      for (const entry of stagedEntries) {
+        if (preserve.has(entry.name)) continue
+        await rename(join(targetRoot, entry.name), join(PLUGIN_DIR, entry.name))
+      }
+      await rm(targetRoot, { recursive: true, force: true }).catch(() => {})
+      await chmod(join(PLUGIN_DIR, 'apply-update.sh'), 0o755).catch(() => {})
+      return backupDir
+    } catch (error) {
+      await rm(targetRoot, { recursive: true, force: true }).catch(() => {})
+      try {
+        const preserve = new Set(['.git', 'node_modules', '.DS_Store', '.plugin-update-target'])
+        const backupEntries = await readdir(backupDir, { withFileTypes: true })
+        for (const entry of backupEntries) {
+          if (preserve.has(entry.name)) continue
+          await rm(join(PLUGIN_DIR, entry.name), { recursive: true, force: true }).catch(() => {})
+        }
+        for (const entry of backupEntries) {
+          if (preserve.has(entry.name)) continue
+          await cp(join(backupDir, entry.name), join(PLUGIN_DIR, entry.name), { recursive: true, force: true })
+        }
+      } catch {
+        // Best effort rollback; the backup path is reported in state.
+      }
+      throw error
+    }
+  }
+
+  async reloadSelf() {
+    const manager = this.ctx.get('pluginManager')
+    if (manager === null || manager === undefined || typeof manager.listPlugins !== 'function' || typeof manager.setPluginEnabled !== 'function') {
+      throw new Error('The DSH plugin manager is unavailable; restart DSH to load the updated plugin')
+    }
+    const entryId = 'include:dsh-intel-updater'
+    const entries = await manager.listPlugins()
+    const row = Array.isArray(entries) ? entries.find((item) => item?.entryId === entryId) : undefined
+    if (row === undefined) {
+      throw new Error('The updater plugin row was not found in the current profile; restart DSH to load the updated plugin')
+    }
+    if (typeof row.readOnlyReason === 'string' && row.readOnlyReason !== '') {
+      throw new Error(`The updater plugin row cannot be reloaded (${row.readOnlyReason}); restart DSH to load the updated plugin`)
+    }
+    const result = await manager.setPluginEnabled(entryId, true)
+    if (result !== null && typeof result === 'object' && result.application !== 'applied') {
+      const detail = result.error?.message ?? result.restartReason ?? 'reload did not apply'
+      throw new Error(`The updater plugin files were installed, but reloading needs a DSH restart: ${detail}`)
+    }
+    return true
+  }
+
+  scheduleSelfReload(previousVersion, newVersion) {
+    const delay = Number.isFinite(this.selfReloadDelayMs) ? Math.max(0, this.selfReloadDelayMs) : 250
+    const timer = setTimeout(() => {
+      void this.reloadSelf().then(async () => {
+        await this.log(`plugin ${newVersion} reload requested after installing from ${previousVersion}`)
+        const state = await this.readState().catch(() => null)
+        if (state !== null) {
+          state.pluginLastUpdateResult = `installed ${newVersion}; reloaded`
+          await this.writeState(state, true).catch(() => {})
+        }
+      }).catch(async (error) => {
+        await this.log(`plugin ${newVersion} reload failed: ${errorText(error)}`)
+        const state = await this.readState().catch(() => null)
+        if (state !== null) {
+          state.pluginLastUpdateResult = `installed ${newVersion}; reload required: ${errorText(error)}`
+          await this.writeState(state, true).catch(() => {})
+        }
+      })
+    }, delay)
+    if (typeof timer.unref === 'function') timer.unref()
+  }
+
+  async detectPluginUpdate() {
+    const state = await this.readState()
+    const currentVersion = await this.readPluginVersion()
+    if (currentVersion === null) throw new Error('Cannot read the installed plugin version from package.json')
+    state.pluginLastCheckAt = isoNow()
+    state.pluginLastCheckResult = 'checking'
+    state.pluginLastCheckError = null
+    await this.writeState(state)
+    try {
+      const releases = await this.fetchPluginReleases()
+      const candidate = latestPluginRelease(releases)
+      if (candidate === null) {
+        state.pluginLastCheckResult = 'no-release'
+        state.pluginLastCheckError = null
+        await this.writeState(state)
+        return { state, candidate: null, currentVersion }
+      }
+      state.pluginLatestVersion = candidate.version
+      state.pluginLatestTag = candidate.tag
+      state.pluginLatestPublishedAt = typeof candidate.release.published_at === 'string' ? candidate.release.published_at : null
+      if (isNewerVersion(candidate.version, currentVersion)) {
+        state.pluginLastCheckResult = 'update-available'
+        await this.writeState(state)
+        if (this.settings.pluginAutoUpdate === true && !this.disabled) {
+          try {
+            const installMessage = await this.installPluginUpdate(candidate)
+            return { state: await this.readState(), candidate, currentVersion, installMessage }
+          } catch (error) {
+            const latestState = await this.readState().catch(() => state)
+            latestState.pluginLastUpdateResult = `automatic update failed: ${errorText(error)}`
+            await this.writeState(latestState).catch(() => {})
+            return { state: latestState, candidate, currentVersion, installMessage: `automatic update failed: ${errorText(error)}` }
+          }
+        }
+        return { state, candidate, currentVersion }
+      }
+      state.pluginLastCheckResult = 'up-to-date'
+      await this.writeState(state)
+      return { state, candidate, currentVersion }
+    } catch (error) {
+      state.pluginLastCheckResult = 'error'
+      state.pluginLastCheckError = errorText(error)
+      await this.writeState(state).catch(() => {})
+      throw error
+    }
+  }
+
+  /** Check for a newer release of this plugin itself. */
+  async checkPluginUpdate() {
+    if (this.runningPluginCheck !== null) return this.runningPluginCheck
+    const running = this.runCheckPluginUpdate().finally(() => { this.runningPluginCheck = null })
+    this.runningPluginCheck = running
+    return running
+  }
+
+  async runCheckPluginUpdate() {
+    await this.ensureDirs()
+    const { candidate, currentVersion, installMessage } = await this.detectPluginUpdate()
+    if (candidate === null) {
+      return `No published release was found in ${this.settings.pluginRepository}. Current plugin version: ${currentVersion}.`
+    }
+    if (!isNewerVersion(candidate.version, currentVersion)) {
+      return `Plugin is up to date: ${currentVersion}. Latest release: ${candidate.version}.`
+    }
+    if (typeof installMessage === 'string') return `Plugin ${candidate.version} is available; automatic update started. ${installMessage}`
+    return `Plugin ${candidate.version} is available (current: ${currentVersion}). Use "Update plugin" to install it.`
+  }
+
+  /** Run the automatic plugin self-update path when enabled, used by startup and interval timers. */
+  async runPluginAutoUpdateCheck() {
+    if (this.disabled || this.settings.pluginAutoUpdate !== true) return false
+    if (this.pluginUpdating) return false
+    if (this.runningPluginCheck !== null) return false
+    try {
+      const message = await this.checkPluginUpdate()
+      await this.log(`automatic plugin update check finished: ${message}`)
+      return true
+    } catch (error) {
+      await this.log(`automatic plugin update check failed: ${errorText(error)}`)
+      return false
+    }
+  }
+
+  async setPluginAutoUpdateSetting(value, editor, entry) {
+    if (editor === undefined || editor === null) throw new Error('Configuration cannot be saved in this profile')
+    if (entry === undefined || entry === null) throw new Error('Configuration entry is unavailable')
+    if (this.settings.pluginAutoUpdate === value) {
+      return `Plugin automatic update is already ${value ? 'enabled' : 'disabled'}.`
+    }
+    await editor.edit(entry, (current) => ({ ...current, pluginAutoUpdate: value }))
+    await this.log(`plugin automatic update ${value ? 'enabled' : 'disabled'}`)
+    if ((this.settings.pluginAutoUpdate === true) !== value) {
+      await this.log(`pluginAutoUpdate was saved as ${value}, but the live value is ${this.settings.pluginAutoUpdate}; configuration may need a reload`)
+    }
+    if (value) {
+      void this.runPluginAutoUpdateCheck().catch((error) => { void this.log(`automatic plugin update after enabling failed: ${errorText(error)}`) })
+    }
+    return value
+  }
+
+  async installPluginUpdate(prefetchedCandidate = null) {
+    if (this.pluginUpdating) throw new Error('A plugin update is already in progress')
+    this.pluginUpdating = true
+    const state = await this.readState()
+    try {
+      await this.ensureDirs()
+      const currentVersion = await this.readPluginVersion()
+      if (currentVersion === null) throw new Error('Cannot read the installed plugin version from package.json')
+      let candidate = prefetchedCandidate
+      if (candidate === null || candidate === undefined) {
+        const releases = await this.fetchPluginReleases()
+        candidate = latestPluginRelease(releases)
+        if (candidate !== null) {
+          state.pluginLatestVersion = candidate.version
+          state.pluginLatestTag = candidate.tag
+          state.pluginLatestPublishedAt = typeof candidate.release.published_at === 'string' ? candidate.release.published_at : null
+          state.pluginLastCheckAt = isoNow()
+          state.pluginLastCheckResult = isNewerVersion(candidate.version, currentVersion) ? 'update-available' : 'up-to-date'
+          state.pluginLastCheckError = null
+          await this.writeState(state)
+        }
+      }
+      if (candidate === null) {
+        state.pluginLastUpdateResult = 'no published release found'
+        await this.writeState(state)
+        return `No published release was found in ${this.settings.pluginRepository}. Current plugin version: ${currentVersion}.`
+      }
+      if (!isNewerVersion(candidate.version, currentVersion)) {
+        state.pluginLastCheckResult = 'up-to-date'
+        state.pluginLastUpdateResult = `already up to date at ${currentVersion}`
+        await this.writeState(state)
+        return `Plugin is already up to date: ${currentVersion}.`
+      }
+      const destination = join(this.pluginDownloadsDir, `plugin-${candidate.tag}.tar.gz`)
+      const temporary = await this.downloadToFile(candidate.tarballUrl, destination)
+      await rm(destination, { force: true }).catch(() => {})
+      await rename(temporary, destination)
+      const stagedDir = join(this.cacheDir, 'plugin-staged')
+      await rm(stagedDir, { recursive: true, force: true }).catch(() => {})
+      await mkdir(stagedDir, { recursive: true, mode: 0o700 })
+      try {
+        await this.extractPluginTarball(destination, stagedDir)
+        await this.validateExtractedPlugin(stagedDir, candidate.version)
+        const backupDir = await this.replacePluginFiles(stagedDir, currentVersion, candidate.version)
+        state.pluginUpdatedAt = isoNow()
+        state.pluginUpdatedFrom = currentVersion
+        state.pluginUpdatedTo = candidate.version
+        state.pluginBackupPath = backupDir
+        state.pluginLastUpdateResult = `installed ${candidate.version}; reloading`
+        state.pluginLastCheckResult = 'up-to-date'
+        state.pluginLastCheckError = null
+        await this.writeState(state, true)
+        await this.log(`plugin updated ${currentVersion} -> ${candidate.version}; backup at ${backupDir}`)
+        this.scheduleSelfReload(currentVersion, candidate.version)
+        return `Plugin files updated from ${currentVersion} to ${candidate.version}. Reloading the plugin now.`
+      } finally {
+        await rm(stagedDir, { recursive: true, force: true }).catch(() => {})
+        await rm(destination, { force: true }).catch(() => {})
+      }
+    } catch (error) {
+      state.pluginLastUpdateResult = `failed: ${errorText(error)}`
+      await this.writeState(state, true).catch(() => {})
+      await this.log(`plugin update failed: ${errorText(error)}`)
+      throw error
+    } finally {
+      this.pluginUpdating = false
+    }
   }
 
   async fetchReleases() {
@@ -841,6 +1249,10 @@ class IntelUpdater {
       && installedVersion !== null
       && (useAlpha || !isPrereleaseVersion(state.latestVersion))
       && isNewerVersion(state.latestVersion, installedVersion)
+    const pluginVersion = await this.readPluginVersion()
+    const pluginUpdateAvailable = state.pluginLatestVersion !== null
+      && pluginVersion !== null
+      && isNewerVersion(state.pluginLatestVersion, pluginVersion)
     return {
       runningVersion,
       onDiskVersion,
@@ -873,6 +1285,22 @@ class IntelUpdater {
       backupPath: join(this.backupsDir, 'previous.app'),
       appPath: this.appPath ?? null,
       supported: this.supported,
+      pluginVersion,
+      pluginRepository: this.settings.pluginRepository,
+      pluginAutoUpdate: this.settings.pluginAutoUpdate === true,
+      pluginLatestVersion: state.pluginLatestVersion,
+      pluginLatestTag: state.pluginLatestTag,
+      pluginLatestPublishedAt: state.pluginLatestPublishedAt,
+      pluginLastCheckAt: state.pluginLastCheckAt,
+      pluginLastCheckResult: state.pluginLastCheckResult,
+      pluginLastCheckError: state.pluginLastCheckError,
+      pluginUpdateAvailable,
+      pluginUpdating: this.pluginUpdating,
+      pluginUpdatedAt: state.pluginUpdatedAt,
+      pluginUpdatedFrom: state.pluginUpdatedFrom,
+      pluginUpdatedTo: state.pluginUpdatedTo,
+      pluginBackupPath: state.pluginBackupPath,
+      pluginLastUpdateResult: state.pluginLastUpdateResult,
       checkOnStartup: this.settings.checkOnStartup,
       startupDelaySeconds: this.settings.startupDelaySeconds,
       checkIntervalMinutes: this.settings.checkIntervalMinutes,
@@ -926,6 +1354,14 @@ class IntelUpdater {
     }
     lines.push(`Last applied update: ${status.lastApplyResult ?? 'none recorded'}`)
     lines.push(`Backup of previous app: ${status.backupPath}`)
+    if (status.pluginVersion !== null) lines.push(`Plugin version: ${status.pluginVersion}`)
+    lines.push(
+      `Plugin repository: ${status.pluginRepository}`,
+      `Plugin auto-update: ${status.pluginAutoUpdate ? 'on' : 'off'}`,
+      `Last plugin check: ${status.pluginLastCheckAt ?? 'never'}${status.pluginLastCheckResult === null ? '' : ` (${status.pluginLastCheckResult})`}${status.pluginLastCheckError === null ? '' : ` - ${status.pluginLastCheckError}`}`,
+      `Latest plugin release: ${status.pluginLatestVersion ?? 'not checked'}${status.pluginLatestTag === null ? '' : ` (${status.pluginLatestTag})`}`,
+      `Plugin update: ${status.pluginUpdating ? 'in progress' : status.pluginLastUpdateResult ?? (status.pluginUpdateAvailable ? `${status.pluginLatestVersion} available` : 'none recorded')}`,
+    )
     if (!status.supported) lines.push('Platform: unsupported (Intel macOS x64 only)')
     if (status.appPath !== null) lines.push(`App path: ${status.appPath}`)
     lines.push(`State and logs: ${this.cacheDir}`)
@@ -1281,7 +1717,7 @@ export function apply(ctx, config = {}) {
 
   const statusTool = {
     name: 'intel_updater_status',
-    description: 'Show the DSH Intel Mac updater state: running and on-disk versions, pending restart, whether alpha/prerelease versions are included, latest checked release, downloaded and prepared update state, helper processes, backup path, and the last apply result.',
+    description: 'Show the DSH Intel Mac updater state: running and on-disk DSH versions, pending restart, whether alpha/prerelease versions are included, latest checked DSH release, downloaded and prepared update state, helper processes, backup path, last apply result, plus the updater plugin version, its own update settings and latest plugin release.',
     parameters: noArguments(),
     output: textOutput(),
     host: 'independent',
@@ -1321,11 +1757,55 @@ export function apply(ctx, config = {}) {
     },
   }
 
+  const pluginCheckTool = {
+    name: 'intel_updater_plugin_check',
+    description: 'Check the configured GitHub repository for a newer release of the DSH Intel Mac updater plugin itself (not DSH). When pluginAutoUpdate is enabled, a newer plugin release is installed automatically. Downloads an HTTPS tarball from GitHub and may reload the plugin; the DSH app is not quit.',
+    parameters: noArguments(),
+    output: textOutput(),
+    host: 'independent',
+    isConcurrencySafe: () => false,
+    execute: async () => {
+      try {
+        return await updater.checkPluginUpdate()
+      } catch (error) {
+        return `Plugin update check failed: ${errorText(error)}`
+      }
+    },
+  }
+
+  const pluginUpdateTool = {
+    name: 'intel_updater_plugin_update',
+    description: 'Download and install the latest stable release of the DSH Intel Mac updater plugin itself from its GitHub repository, then reload the plugin. Install the updated plugin after verifying its package name, version, and required files. Does not update or quit DSH.',
+    parameters: noArguments(),
+    output: textOutput(),
+    host: 'independent',
+    isConcurrencySafe: () => false,
+    execute: async () => {
+      try {
+        return await updater.installPluginUpdate()
+      } catch (error) {
+        return `Plugin update failed: ${errorText(error)}`
+      }
+    },
+  }
+
   ctx.effect(() => {
     const disposeStatus = ctx.tools.register(statusTool)
     const disposeCheck = ctx.tools.register(checkTool)
     const disposeCancel = ctx.tools.register(cancelTool)
+    const disposePluginCheck = ctx.tools.register(pluginCheckTool)
+    const disposePluginUpdate = ctx.tools.register(pluginUpdateTool)
     return () => {
+      try {
+        if (typeof disposePluginUpdate === 'function') disposePluginUpdate()
+      } catch {
+        // The registry may already have disposed it with the context.
+      }
+      try {
+        if (typeof disposePluginCheck === 'function') disposePluginCheck()
+      } catch {
+        // The registry may already have disposed it with the context.
+      }
       try {
         if (typeof disposeCancel === 'function') disposeCancel()
       } catch {
@@ -1428,6 +1908,34 @@ export function apply(ctx, config = {}) {
             sendJson(res, 200, { ok: true, message, status: await updater.getPublicStatus() })
             return
           }
+          if (pathname === '/dsh-intel-updater/plugin-check') {
+            const message = await updater.checkPluginUpdate()
+            const status = await updater.getPublicStatus().catch(() => null)
+            sendJson(res, 200, { ok: true, message, status })
+            return
+          }
+          if (pathname === '/dsh-intel-updater/plugin-update') {
+            const message = await updater.installPluginUpdate()
+            const status = await updater.getPublicStatus().catch(() => null)
+            sendJson(res, 200, { ok: true, message, status })
+            return
+          }
+          if (pathname === '/dsh-intel-updater/plugin-auto-update') {
+            let body
+            try {
+              body = await readJsonBody(req)
+            } catch (error) {
+              sendJson(res, 400, { ok: false, error: errorText(error) })
+              return
+            }
+            if (body === null || typeof body !== 'object' || typeof body.pluginAutoUpdate !== 'boolean') {
+              sendJson(res, 400, { ok: false, error: 'pluginAutoUpdate must be a boolean' })
+              return
+            }
+            const message = await updater.setPluginAutoUpdateSetting(body.pluginAutoUpdate, ctx.get('configEditor'), ctx.fiber?.entry)
+            sendJson(res, 200, { ok: true, message, status: await updater.getPublicStatus() })
+            return
+          }
           sendJson(res, 404, { ok: false, error: 'Not found' })
         } catch (error) {
           const status = await updater.getPublicStatus().catch(() => null)
@@ -1461,7 +1969,19 @@ export function apply(ctx, config = {}) {
     }, Math.min(CHECKER_INTERVAL_LIMIT_MS, settings.checkIntervalMinutes * 60_000))
     if (typeof timer.unref === 'function') timer.unref()
     timers.push({ timer, interval: true })
+    const pluginTimer = setInterval(() => {
+      void updater.runPluginAutoUpdateCheck().catch((error) => { void updater.log(`automatic plugin update check failed: ${errorText(error)}`) })
+    }, Math.min(CHECKER_INTERVAL_LIMIT_MS, settings.checkIntervalMinutes * 60_000))
+    if (typeof pluginTimer.unref === 'function') pluginTimer.unref()
+    timers.push({ timer: pluginTimer, interval: true })
     void updater.reconcile().catch((error) => { void updater.log(`startup reconciliation failed: ${errorText(error)}`) })
+    if (settings.pluginAutoUpdate === true) {
+      const pluginStartupTimer = setTimeout(() => {
+        void updater.runPluginAutoUpdateCheck().catch((error) => { void updater.log(`automatic plugin update check failed: ${errorText(error)}`) })
+      }, Math.min(CHECKER_INTERVAL_LIMIT_MS, settings.startupDelaySeconds * 1000))
+      if (typeof pluginStartupTimer.unref === 'function') pluginStartupTimer.unref()
+      timers.push({ timer: pluginStartupTimer, interval: false })
+      }
     return () => {
       for (const entry of timers) {
         if (entry.interval) clearInterval(entry.timer)

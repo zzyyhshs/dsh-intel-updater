@@ -3,8 +3,10 @@
       name: '@local/dsh-intel-updater'
       config:
         repository: zzyyhshs/deepseek-harness
+        pluginRepository: zzyyhshs/dsh-intel-updater
         checkOnStartup: true
         startupDelaySeconds: 20
         checkIntervalMinutes: 60
         relaunchAfterInstall: true
         useAlpha: false
+        pluginAutoUpdate: false

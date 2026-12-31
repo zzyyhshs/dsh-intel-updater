@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DSH Intel Mac 更新",
-    "description": "插件启用时会自动检查 zzyyhshs/deepseek-harness 的 GitHub Releases，并自动下载、校验更新的 Intel Mac DSH 构建，再在后台准备替换应用；默认只考虑正式版，可在设置中开启“使用 Alpha 版本”以接收预发布版本。准备好后在左下角显示“更新”按钮，点击后立即退出 DSH 并自动替换、重新打开。设置中的“DSH 更新”页面提供手动“检查更新”按钮。更新包无签名、未公证；下载来自 GitHub。"
+    "description": "插件启用时会自动检查 zzyyhshs/deepseek-harness 的 GitHub Releases，并自动下载、校验更新的 Intel Mac DSH 构建，再在后台准备替换应用；默认只考虑正式版，可开启“使用 Alpha 版本”接收预发布版本。准备好后在左下角显示“更新”按钮，点击后立即退出 DSH 并自动替换、重新打开。插件自身的更新（来自 zzyyhshs/dsh-intel-updater 的 GitHub Releases）提供“检查插件更新”“更新插件”和默认关闭的“自动更新插件”，位于 插件 → DSH Intel Mac 更新 → 设置，不会自动更新 DSH 应用。全局“DSH 更新”页面只管理 DSH 应用更新。更新包无签名、未公证；下载来自 GitHub。"
   }
 }

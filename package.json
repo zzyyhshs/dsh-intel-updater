@@ -1,8 +1,8 @@
 {
   "name": "@local/dsh-intel-updater",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
-  "description": "Automatically checks, downloads, verifies, and prepares Intel Mac DSH updates in the background; stable releases by default with an optional alpha/prerelease channel, and installs on click with automatic DSH restart.",
+  "description": "Automatically checks, downloads, verifies, and prepares Intel Mac DSH updates in the background; stable releases by default with an optional alpha/prerelease channel. Includes an opt-in self-update for the plugin itself and installs DSH updates on click with automatic restart.",
   "type": "module",
   "exports": {
     ".": "./index.js",

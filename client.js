@@ -12,7 +12,7 @@ window.__ModuleLoader__.load({
     const zh = {
       nav: 'DSH 更新',
       title: 'DSH Intel Mac 更新',
-      intro: '插件启用时会自动检查 GitHub Releases，并在发现新版本后下载、校验，再在后台准备好替换应用。默认只考虑正式版，跳过 alpha、beta、rc 等预发布版本；可在下方开启“使用 Alpha 版本”。准备好后左下角才会出现“更新”按钮；点击后 DSH 会立即退出，替换应用并自动重新打开。没有符合条件的更新或尚未准备好时不会显示该按钮。',
+      intro: '这里只管理 DSH 应用本身的更新。插件启用时会自动检查 GitHub Releases，并在发现新版本后下载、校验，再在后台准备好替换应用。默认只考虑正式版，跳过 alpha、beta、rc 等预发布版本；可在下方开启“使用 Alpha 版本”。准备好后左下角才会出现“更新”按钮；点击后 DSH 会立即退出，替换应用并自动重新打开。插件自身的更新设置位于 插件 → DSH Intel Mac 更新 → 设置。',
       running: '正在运行',
       onDisk: '磁盘上的应用',
       latest: '最新版本',
@@ -39,12 +39,25 @@ window.__ModuleLoader__.load({
       noRelease: '没有找到完整的 Intel Mac 版本。',
       noStableRelease: '没有找到正式版 Release，已跳过预发布版本；开启“使用 Alpha 版本”后将包含这些版本。',
       checkFailed: '检查更新失败。',
+      pluginUpdate: '插件更新',
+      pluginUpdateIntro: '这里只更新 DSH Intel Mac 更新插件本身，而不是 DSH 应用。更新来自该插件的 GitHub Release；关闭“自动更新插件”时，需要手动点击“更新插件”。',
+      pluginCurrentVersion: '当前插件版本',
+      pluginLatestVersion: '最新插件版本',
+      pluginAutoUpdate: '自动更新插件',
+      pluginAutoUpdateHint: '开启后，插件会在发现并下载新版本时自动替换自身并重新加载。不会自动更新 DSH 应用。',
+      pluginCheck: '检查插件更新',
+      pluginUpdateAction: '更新插件',
+      pluginNotChecked: '尚未检查插件更新。',
+      pluginUpToDate: '插件已是最新版本。',
+      pluginAvailable: '插件新版本 {version} 可用。',
+      pluginAutoUpdateOn: '插件自动更新已开启。',
+      pluginAutoUpdateOff: '插件自动更新已关闭。',
       unknown: '未知',
     }
     const en = {
       nav: 'DSH updates',
       title: 'DSH Intel Mac updates',
-      intro: 'While this plugin is enabled, it checks GitHub Releases automatically, downloads and verifies new Intel builds, and prepares the replacement app in the background. By default only stable releases are considered; alpha, beta, and rc prereleases are skipped unless “Use alpha versions” is enabled below. The Update button appears in the sidebar once an update is ready; clicking it makes DSH quit immediately, replace the app, and reopen automatically. The button is hidden when no eligible update is available or preparation is still in progress.',
+      intro: 'This page manages updates for the DSH app only. While this plugin is enabled, it checks GitHub Releases automatically, downloads and verifies new Intel builds, and prepares the replacement app in the background. By default only stable releases are considered; alpha, beta, and rc prereleases are skipped unless “Use alpha versions” is enabled below. The Update button appears in the sidebar once an update is ready; clicking it makes DSH quit immediately, replace the app, and reopen automatically. The plugin’s own update settings live in Plugins → DSH Intel Mac updater → Settings.',
       running: 'Running',
       onDisk: 'On-disk app',
       latest: 'Latest release',
@@ -71,6 +84,19 @@ window.__ModuleLoader__.load({
       noRelease: 'No complete Intel Mac release was found.',
       noStableRelease: 'No stable release was found; prereleases were skipped. Turn on “Use alpha versions” to include them.',
       checkFailed: 'Checking for updates failed.',
+      pluginUpdate: 'Plugin update',
+      pluginUpdateIntro: 'This updates only the DSH Intel Mac updater plugin itself, not the DSH app. Updates come from the plugin’s GitHub Releases. With “Auto-update plugin” off, click Update plugin manually.',
+      pluginCurrentVersion: 'Current plugin version',
+      pluginLatestVersion: 'Latest plugin version',
+      pluginAutoUpdate: 'Auto-update plugin',
+      pluginAutoUpdateHint: 'When on, the plugin replaces itself and reloads when a new version is found. It never updates the DSH app.',
+      pluginCheck: 'Check plugin updates',
+      pluginUpdateAction: 'Update plugin',
+      pluginNotChecked: 'Plugin updates have not been checked yet.',
+      pluginUpToDate: 'The plugin is up to date.',
+      pluginAvailable: 'Plugin version {version} is available.',
+      pluginAutoUpdateOn: 'Plugin auto-update is on.',
+      pluginAutoUpdateOff: 'Plugin auto-update is off.',
       unknown: 'unknown',
     }
 
@@ -406,6 +432,9 @@ window.__ModuleLoader__.load({
         check: () => post('/check', 'checking'),
         update: () => post('/update', 'updating'),
         setUseAlpha: (useAlpha) => post('/use-alpha', 'settings', { useAlpha }),
+        pluginCheck: () => post('/plugin-check', 'pluginChecking'),
+        pluginUpdate: () => post('/plugin-update', 'pluginUpdating'),
+        setPluginAutoUpdate: (pluginAutoUpdate) => post('/plugin-auto-update', 'settings', { pluginAutoUpdate }),
       }
     }
 
@@ -431,6 +460,8 @@ window.__ModuleLoader__.load({
         function statusText(status, snap, t) {
           if (snap.action === 'checking') return t('checking')
           if (snap.action === 'updating') return t('updating')
+          if (snap.action === 'pluginChecking') return t('checking')
+          if (snap.action === 'pluginUpdating') return t('updating')
           if (snap.action === 'settings') return t('saving')
           if (status === null) return t('loading')
           if (status.pendingRestartVersion !== null) return t('pendingRestart', { version: status.pendingRestartVersion })
@@ -489,6 +520,62 @@ window.__ModuleLoader__.load({
             ))
         }
 
+        function PluginSettings(props) {
+          const t = props.t ?? boundT
+          const subject = props.subject
+          if (subject === null || typeof subject !== 'object' || subject.kind !== 'bundle' || subject.pkg?.name !== '@local/dsh-intel-updater') {
+            return null
+          }
+          const snap = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+          const status = snap.status
+          const busy = snap.action !== null
+          const pluginBusy = busy || status?.pluginUpdating === true
+          const pluginAutoUpdate = status?.pluginAutoUpdate === true
+          const pluginChecking = snap.action === 'pluginChecking' || status?.pluginLastCheckResult === 'checking'
+          let pluginStatus = t('pluginNotChecked')
+          if (status?.pluginLastCheckResult === 'error') pluginStatus = status.pluginLastCheckError ?? t('checkFailed')
+          else if (status?.pluginUpdateAvailable) pluginStatus = t('pluginAvailable', { version: status.pluginLatestVersion ?? '' })
+          else if (status?.pluginLastCheckResult === 'up-to-date') pluginStatus = t('pluginUpToDate')
+          else if (status?.pluginLastUpdateResult) pluginStatus = status.pluginLastUpdateResult
+          return h('div', { className: 'dsi-page' },
+            h('div', { className: 'dsi-card' },
+              h('h3', { className: 'dsi-title' }, t('pluginUpdate')),
+              h('p', { className: 'dsi-intro' }, t('pluginUpdateIntro')),
+              h('dl', { className: 'dsi-rows' },
+                h('div', { className: 'dsi-row' }, h('dt', null, t('pluginCurrentVersion')), h('dd', null, status?.pluginVersion ?? t('unknown'))),
+                h('div', { className: 'dsi-row' }, h('dt', null, t('pluginLatestVersion')), h('dd', null, status?.pluginLatestVersion ?? t('unknown')))),
+              h('p', { className: 'dsi-status', role: 'status' }, pluginStatus),
+              h('div', { className: 'dsi-setting-row' },
+                h('div', { className: 'dsi-setting-copy' },
+                  h('span', { className: 'dsi-setting-label' }, t('pluginAutoUpdate')),
+                  h('span', { className: 'dsi-setting-desc' }, t('pluginAutoUpdateHint'))),
+                h('button', {
+                  type: 'button',
+                  role: 'switch',
+                  className: 'dsi-switch',
+                  'aria-checked': pluginAutoUpdate ? 'true' : 'false',
+                  'aria-label': t('pluginAutoUpdate'),
+                  title: t('pluginAutoUpdateHint'),
+                  disabled: pluginBusy || status === null,
+                  onClick: () => { void store.setPluginAutoUpdate(!pluginAutoUpdate).catch(() => {}) },
+                }, h('span', { className: 'dsi-switch-thumb', 'aria-hidden': true }))),
+              snap.error === null ? null : h('p', { className: 'dsi-error', role: 'alert' }, snap.error),
+              h('div', { className: 'dsi-actions' },
+                h('button', {
+                  type: 'button',
+                  className: 'dsi-button',
+                  disabled: pluginBusy || pluginChecking || status === null,
+                  onClick: () => { void store.pluginCheck().catch(() => {}) },
+                }, pluginChecking ? t('checking') : t('pluginCheck')),
+                h('button', {
+                  type: 'button',
+                  className: 'dsi-button',
+                  disabled: pluginBusy || status === null || !status.pluginUpdateAvailable,
+                  onClick: () => { void store.pluginUpdate().catch(() => {}) },
+                }, snap.action === 'pluginUpdating' ? t('updating') : t('pluginUpdateAction'))))
+          )
+        }
+
         function UpdateFooterButton(props) {
           const t = props.t ?? boundT
           const snap = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
@@ -543,6 +630,12 @@ window.__ModuleLoader__.load({
           label: () => boundT('update'),
           locale: NS,
         }, UpdateFooterButton))
+
+        ctx.slots.inject('plugins.bundle.settings', () => ctx.slots.register({
+          name: 'plugins.bundle.settings',
+          id: 'intel-updater',
+          locale: NS,
+        }, PluginSettings))
       },
     }
   },

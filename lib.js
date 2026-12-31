@@ -142,3 +142,43 @@ export function sourceForIntelDmg(source, expectedVersion) {
   if (typeof source.signed !== 'boolean') return null
   return { version: source.version, commit: source.commit, signed: source.signed }
 }
+
+/**
+ * Pick a publishable plugin release from one GitHub release object.
+ * Stable releases only: drafts, GitHub prereleases, and SemVer prerelease tags are skipped.
+ * The release tag is expected to be the plugin version with an optional leading `v`.
+ * @param {any} release GitHub release object
+ * @returns {{release:any,version:string,tag:string,tarballUrl:string}|null}
+ */
+export function pluginReleaseCandidate(release) {
+  if (release === null || typeof release !== 'object' || release.draft === true) return null
+  if (release.prerelease === true) return null
+  if (typeof release.tag_name !== 'string') return null
+  const tag = release.tag_name.trim()
+  if (tag === '') return null
+  const version = tag.replace(/^v/i, '')
+  if (parseVersion(version) === null || isPrereleaseVersion(version)) return null
+  const tarballUrl = typeof release.tarball_url === 'string'
+    ? release.tarball_url
+    : `https://github.com/${typeof release.repository_full_name === 'string' ? release.repository_full_name : ''}/archive/refs/tags/${encodeURIComponent(tag)}.tar.gz`
+  if (typeof tarballUrl !== 'string' || !/^https:\/\//i.test(tarballUrl)) return null
+  return { release, version, tag, tarballUrl }
+}
+
+/**
+ * Find the newest plugin release candidate by SemVer.
+ * @param {unknown} releases GitHub release list
+ * @returns {{release:any,version:string,tag:string,tarballUrl:string}|null}
+ */
+export function latestPluginRelease(releases) {
+  if (!Array.isArray(releases)) return null
+  const candidates = releases
+    .map((release) => pluginReleaseCandidate(release))
+    .filter((candidate) => candidate !== null)
+    .sort((left, right) => {
+      const versionOrder = compareVersions(right.version, left.version)
+      if (versionOrder !== 0) return versionOrder
+      return (Date.parse(right.release.published_at ?? '') || 0) - (Date.parse(left.release.published_at ?? '') || 0)
+    })
+  return candidates[0] ?? null
+}
