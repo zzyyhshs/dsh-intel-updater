@@ -8,3 +8,4 @@
         checkIntervalMinutes: 60
         relaunchAfterInstall: true
         useAlpha: false
+        autoUpdate: false

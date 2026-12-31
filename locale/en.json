@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DSH Intel Mac updater",
-    "description": "While enabled, checks GitHub Releases in zzyyhshs/deepseek-harness, automatically downloads and verifies newer Intel Mac DSH builds, and prepares the replacement app in the background. Stable releases are used by default; an in-settings “Use alpha versions” switch includes alpha, beta, and rc prereleases. The sidebar Update button appears once the update is ready; clicking it immediately quits DSH, replaces the app, and reopens it automatically. A DSH updates settings page provides a manual Check for updates button. Updates are unsigned and not notarized; downloads come from GitHub."
+    "description": "While enabled, checks GitHub Releases in zzyyhshs/deepseek-harness, automatically downloads and verifies newer Intel Mac DSH builds, and prepares the replacement app in the background. Stable releases are used by default; an in-settings “Use alpha versions” switch includes alpha, beta, and rc prereleases. With “Automatic update” off (default), the sidebar Update button appears once the update is ready and clicking it quits DSH, replaces the app, and reopens it automatically. With it on, the prepared update installs and restarts DSH automatically. A DSH updates settings page provides a manual Check for updates button. Updates are unsigned and not notarized; downloads come from GitHub."
   }
 }

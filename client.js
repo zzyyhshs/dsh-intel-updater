@@ -12,7 +12,7 @@ window.__ModuleLoader__.load({
     const zh = {
       nav: 'DSH 更新',
       title: 'DSH Intel Mac 更新',
-      intro: '插件启用时会自动检查 GitHub Releases，并在发现新版本后下载、校验，再在后台准备好替换应用。默认只考虑正式版，跳过 alpha、beta、rc 等预发布版本；可在下方开启“使用 Alpha 版本”。准备好后左下角才会出现“更新”按钮；点击后 DSH 会立即退出，替换应用并自动重新打开。没有符合条件的更新或尚未准备好时不会显示该按钮。',
+      intro: '插件启用时会自动检查 GitHub Releases，并在发现新版本后下载、校验，再在后台准备好替换应用。默认只考虑正式版，跳过 alpha、beta、rc 等预发布版本；可在下方开启“使用 Alpha 版本”。默认关闭“自动更新”：准备好后左下角出现“更新”按钮，点击后 DSH 会立即退出、替换应用并自动重新打开；开启“自动更新”后，更新准备好的瞬间会自动退出、安装并重启 DSH。',
       running: '正在运行',
       onDisk: '磁盘上的应用',
       latest: '最新版本',
@@ -25,6 +25,8 @@ window.__ModuleLoader__.load({
       updateTitleAuto: '立即安装已准备好的新版本并自动重启 DSH',
       useAlpha: '使用 Alpha 版本',
       useAlphaHint: '关闭时只考虑正式版，跳过 alpha、beta、rc 等预发布版本；开启后也接收预发布版本。',
+      autoUpdate: '自动更新',
+      autoUpdateHint: '关闭时，准备好更新后等待你点击“更新”；开启后，更新准备好时会自动退出 DSH、安装并重启。有活跃任务时可能弹出退出确认。',
       loading: '正在读取更新状态…',
       notChecked: '尚未检查更新。',
       upToDate: '已是最新版本（{version}）。',
@@ -44,7 +46,7 @@ window.__ModuleLoader__.load({
     const en = {
       nav: 'DSH updates',
       title: 'DSH Intel Mac updates',
-      intro: 'While this plugin is enabled, it checks GitHub Releases automatically, downloads and verifies new Intel builds, and prepares the replacement app in the background. By default only stable releases are considered; alpha, beta, and rc prereleases are skipped unless “Use alpha versions” is enabled below. The Update button appears in the sidebar once an update is ready; clicking it makes DSH quit immediately, replace the app, and reopen automatically. The button is hidden when no eligible update is available or preparation is still in progress.',
+      intro: 'While this plugin is enabled, it checks GitHub Releases automatically, downloads and verifies new Intel builds, and prepares the replacement app in the background. By default only stable releases are considered; alpha, beta, and rc prereleases are skipped unless “Use alpha versions” is enabled below. With “Automatic update” off (default), the Update button appears in the sidebar once an update is ready and clicking it makes DSH quit immediately, replace the app, and reopen. With “Automatic update” on, the prepared update is installed and DSH restarts automatically as soon as it is ready.',
       running: 'Running',
       onDisk: 'On-disk app',
       latest: 'Latest release',
@@ -57,6 +59,8 @@ window.__ModuleLoader__.load({
       updateTitleAuto: 'Install the prepared update now and restart DSH automatically',
       useAlpha: 'Use alpha versions',
       useAlphaHint: 'When off, only stable releases are considered; alpha, beta, and rc prereleases are skipped. Turn on to include prereleases.',
+      autoUpdate: 'Automatic update',
+      autoUpdateHint: 'When off, a prepared update waits for you to click Update. When on, DSH quits, installs the update, and restarts automatically once it is ready. An active task may trigger a quit confirmation.',
       loading: 'Reading update status…',
       notChecked: 'Updates have not been checked yet.',
       upToDate: 'Up to date ({version}).',
@@ -406,6 +410,7 @@ window.__ModuleLoader__.load({
         check: () => post('/check', 'checking'),
         update: () => post('/update', 'updating'),
         setUseAlpha: (useAlpha) => post('/use-alpha', 'settings', { useAlpha }),
+        setAutoUpdate: (autoUpdate) => post('/auto-update', 'settings', { autoUpdate }),
       }
     }
 
@@ -454,6 +459,7 @@ window.__ModuleLoader__.load({
           const checking = snap.action === 'checking' || status?.lastCheckResult === 'checking'
           const busy = snap.action !== null
           const useAlpha = status?.useAlpha === true
+          const autoUpdate = status?.autoUpdate === true
           const toggleDisabled = busy || status === null || status.helperRunning === true
           return h('div', { className: 'dsi-page' },
             h('h2', { className: 'dsi-title' }, t('title')),
@@ -478,6 +484,20 @@ window.__ModuleLoader__.load({
                   title: t('useAlphaHint'),
                   disabled: toggleDisabled,
                   onClick: () => { void store.setUseAlpha(!useAlpha).catch(() => {}) },
+                }, h('span', { className: 'dsi-switch-thumb', 'aria-hidden': true }))),
+              h('div', { className: 'dsi-setting-row' },
+                h('div', { className: 'dsi-setting-copy' },
+                  h('span', { className: 'dsi-setting-label' }, t('autoUpdate')),
+                  h('span', { className: 'dsi-setting-desc' }, t('autoUpdateHint'))),
+                h('button', {
+                  type: 'button',
+                  role: 'switch',
+                  className: 'dsi-switch',
+                  'aria-checked': autoUpdate ? 'true' : 'false',
+                  'aria-label': t('autoUpdate'),
+                  title: t('autoUpdateHint'),
+                  disabled: toggleDisabled,
+                  onClick: () => { void store.setAutoUpdate(!autoUpdate).catch(() => {}) },
                 }, h('span', { className: 'dsi-switch-thumb', 'aria-hidden': true }))),
               h('div', { className: 'dsi-actions' },
                 h('button', {
