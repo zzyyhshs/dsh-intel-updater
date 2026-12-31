@@ -68,6 +68,16 @@ export function isNewerVersion(candidate, current) {
 }
 
 /**
+ * Whether a version carries a SemVer prerelease suffix such as alpha, beta, or rc.
+ * @param {unknown} value candidate version
+ * @returns {boolean}
+ */
+export function isPrereleaseVersion(value) {
+  const parsed = parseVersion(value)
+  return parsed !== null && parsed.prerelease.length > 0
+}
+
+/**
  * Parse shasum/sha256sum output into a filename-to-hash map.
  * @param {unknown} text checksum file contents
  * @returns {Map<string, string>}

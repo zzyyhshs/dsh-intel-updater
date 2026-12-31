@@ -12,7 +12,7 @@ window.__ModuleLoader__.load({
     const zh = {
       nav: 'DSH 更新',
       title: 'DSH Intel Mac 更新',
-      intro: '插件启用时会自动检查 GitHub Releases，并在发现新版本后下载、校验，再在后台准备好替换应用。准备好后左下角才会出现“更新”按钮；点击后 DSH 会立即退出，替换应用并自动重新打开。没有新版本或尚未准备好时不会显示该按钮。',
+      intro: '插件启用时会自动检查 GitHub Releases，并在发现新版本后下载、校验，再在后台准备好替换应用。默认只考虑正式版，跳过 alpha、beta、rc 等预发布版本；可在下方开启“使用 Alpha 版本”。准备好后左下角才会出现“更新”按钮；点击后 DSH 会立即退出，替换应用并自动重新打开。没有符合条件的更新或尚未准备好时不会显示该按钮。',
       running: '正在运行',
       onDisk: '磁盘上的应用',
       latest: '最新版本',
@@ -20,8 +20,11 @@ window.__ModuleLoader__.load({
       checking: '正在检查…',
       update: '更新',
       updating: '正在更新…',
+      saving: '正在保存设置…',
       updateTitle: '安装已准备好的新版本（退出 DSH 后完成）',
       updateTitleAuto: '立即安装已准备好的新版本并自动重启 DSH',
+      useAlpha: '使用 Alpha 版本',
+      useAlphaHint: '关闭时只考虑正式版，跳过 alpha、beta、rc 等预发布版本；开启后也接收预发布版本。',
       loading: '正在读取更新状态…',
       notChecked: '尚未检查更新。',
       upToDate: '已是最新版本（{version}）。',
@@ -34,13 +37,14 @@ window.__ModuleLoader__.load({
       pendingRestart: '{version} 已安装到磁盘，请退出并重新打开 DSH 完成更新。',
       cancelled: '已取消版本 {version} 的自动下载；点击“检查更新”可以重试。',
       noRelease: '没有找到完整的 Intel Mac 版本。',
+      noStableRelease: '没有找到正式版 Release，已跳过预发布版本；开启“使用 Alpha 版本”后将包含这些版本。',
       checkFailed: '检查更新失败。',
       unknown: '未知',
     }
     const en = {
       nav: 'DSH updates',
       title: 'DSH Intel Mac updates',
-      intro: 'While this plugin is enabled, it checks GitHub Releases automatically, downloads and verifies new Intel builds, and prepares the replacement app in the background. The Update button appears in the sidebar once the update is ready; clicking it makes DSH quit immediately, replace the app, and reopen automatically. The button is hidden when no newer version is available or preparation is still in progress.',
+      intro: 'While this plugin is enabled, it checks GitHub Releases automatically, downloads and verifies new Intel builds, and prepares the replacement app in the background. By default only stable releases are considered; alpha, beta, and rc prereleases are skipped unless “Use alpha versions” is enabled below. The Update button appears in the sidebar once an update is ready; clicking it makes DSH quit immediately, replace the app, and reopen automatically. The button is hidden when no eligible update is available or preparation is still in progress.',
       running: 'Running',
       onDisk: 'On-disk app',
       latest: 'Latest release',
@@ -48,8 +52,11 @@ window.__ModuleLoader__.load({
       checking: 'Checking…',
       update: 'Update',
       updating: 'Updating…',
+      saving: 'Saving settings…',
       updateTitle: 'Install the prepared update (finishes after DSH exits)',
       updateTitleAuto: 'Install the prepared update now and restart DSH automatically',
+      useAlpha: 'Use alpha versions',
+      useAlphaHint: 'When off, only stable releases are considered; alpha, beta, and rc prereleases are skipped. Turn on to include prereleases.',
       loading: 'Reading update status…',
       notChecked: 'Updates have not been checked yet.',
       upToDate: 'Up to date ({version}).',
@@ -62,6 +69,7 @@ window.__ModuleLoader__.load({
       pendingRestart: '{version} is installed on disk. Quit and reopen DSH to finish the update.',
       cancelled: 'Automatic download of {version} was cancelled. Check for updates to retry.',
       noRelease: 'No complete Intel Mac release was found.',
+      noStableRelease: 'No stable release was found; prereleases were skipped. Turn on “Use alpha versions” to include them.',
       checkFailed: 'Checking for updates failed.',
       unknown: 'unknown',
     }
@@ -140,6 +148,67 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-state-error-primary);
         overflow-wrap: anywhere;
       }
+      .dsi-setting-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 14px 0 0;
+        border-top: 0.5px solid var(--dsw-alias-border-l1);
+      }
+      .dsi-setting-copy {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+      }
+      .dsi-setting-label {
+        font-size: 14px;
+        line-height: 22px;
+        font-weight: 500;
+        color: var(--dsw-alias-label-primary);
+      }
+      .dsi-setting-desc {
+        font-size: 13px;
+        line-height: 20px;
+        color: var(--dsw-alias-label-tertiary);
+        overflow-wrap: anywhere;
+      }
+      .dsi-switch {
+        position: relative;
+        flex: none;
+        box-sizing: border-box;
+        width: 36px;
+        height: 20px;
+        margin: 0;
+        padding: 0;
+        border: none;
+        border-radius: 999px;
+        background: var(--dsw-alias-border-l3);
+        cursor: pointer;
+        transition: background-color 140ms ease;
+      }
+      .dsi-switch[aria-checked='true'] {
+        background: var(--dsw-alias-button-primary-fill);
+      }
+      .dsi-switch-thumb {
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+        transition: transform 140ms ease;
+      }
+      .dsi-switch[aria-checked='true'] .dsi-switch-thumb {
+        transform: translateX(16px);
+      }
+      .dsi-switch:disabled {
+        cursor: not-allowed;
+        opacity: 0.55;
+      }
       .dsi-actions {
         display: flex;
         justify-content: flex-end;
@@ -167,7 +236,8 @@ window.__ModuleLoader__.load({
         }
       }
       .dsi-button:focus-visible,
-      .dsi-foot-button:focus-visible {
+      .dsi-foot-button:focus-visible,
+      .dsi-switch:focus-visible {
         outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
         outline-offset: 2px;
       }
@@ -287,14 +357,16 @@ window.__ModuleLoader__.load({
           set({ loading: false, error: error instanceof Error ? error.message : String(error) })
         }
       }
-      const post = async (path, action) => {
+      const post = async (path, action, body) => {
         set({ action, error: null })
         try {
-          const response = await fetch(`${ROUTE}${path}`, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { accept: 'application/json', 'x-dsh-intel-updater': '1' },
-          })
+          const headers = { accept: 'application/json', 'x-dsh-intel-updater': '1' }
+          const init = { method: 'POST', credentials: 'same-origin', headers }
+          if (body !== undefined) {
+            headers['content-type'] = 'application/json'
+            init.body = JSON.stringify(body)
+          }
+          const response = await fetch(`${ROUTE}${path}`, init)
           const data = await response.json().catch(() => ({}))
           if (!response.ok || data.ok === false) {
             throw new Error(typeof data.error === 'string' ? data.error : `HTTP ${response.status}`)
@@ -333,6 +405,7 @@ window.__ModuleLoader__.load({
         refresh,
         check: () => post('/check', 'checking'),
         update: () => post('/update', 'updating'),
+        setUseAlpha: (useAlpha) => post('/use-alpha', 'settings', { useAlpha }),
       }
     }
 
@@ -358,6 +431,7 @@ window.__ModuleLoader__.load({
         function statusText(status, snap, t) {
           if (snap.action === 'checking') return t('checking')
           if (snap.action === 'updating') return t('updating')
+          if (snap.action === 'settings') return t('saving')
           if (status === null) return t('loading')
           if (status.pendingRestartVersion !== null) return t('pendingRestart', { version: status.pendingRestartVersion })
           if (status.helperRunning) return t(status.relaunchAfterInstall ? 'installingAuto' : 'installing', { version: status.stagedVersion ?? status.latestVersion ?? '' })
@@ -369,6 +443,7 @@ window.__ModuleLoader__.load({
           if (status.lastCheckResult === 'cancelled') return t('cancelled', { version: status.cancelledVersion ?? '' })
           if (status.lastCheckResult === 'up-to-date') return t('upToDate', { version: status.onDiskVersion ?? '' })
           if (status.lastCheckResult === 'no-release') return t('noRelease')
+          if (status.lastCheckResult === 'no-stable-release') return t('noStableRelease')
           return t('notChecked')
         }
 
@@ -378,6 +453,8 @@ window.__ModuleLoader__.load({
           const status = snap.status
           const checking = snap.action === 'checking' || status?.lastCheckResult === 'checking'
           const busy = snap.action !== null
+          const useAlpha = status?.useAlpha === true
+          const toggleDisabled = busy || status === null || status.helperRunning === true
           return h('div', { className: 'dsi-page' },
             h('h2', { className: 'dsi-title' }, t('title')),
             h('p', { className: 'dsi-intro' }, t('intro')),
@@ -388,6 +465,20 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'dsi-row' }, h('dt', null, t('latest')), h('dd', null, status?.latestVersion ?? t('unknown')))),
               h('p', { className: 'dsi-status', role: 'status' }, statusText(status, snap, t)),
               snap.error === null ? null : h('p', { className: 'dsi-error', role: 'alert' }, snap.error),
+              h('div', { className: 'dsi-setting-row' },
+                h('div', { className: 'dsi-setting-copy' },
+                  h('span', { className: 'dsi-setting-label' }, t('useAlpha')),
+                  h('span', { className: 'dsi-setting-desc' }, t('useAlphaHint'))),
+                h('button', {
+                  type: 'button',
+                  role: 'switch',
+                  className: 'dsi-switch',
+                  'aria-checked': useAlpha ? 'true' : 'false',
+                  'aria-label': t('useAlpha'),
+                  title: t('useAlphaHint'),
+                  disabled: toggleDisabled,
+                  onClick: () => { void store.setUseAlpha(!useAlpha).catch(() => {}) },
+                }, h('span', { className: 'dsi-switch-thumb', 'aria-hidden': true }))),
               h('div', { className: 'dsi-actions' },
                 h('button', {
                   type: 'button',

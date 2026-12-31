@@ -7,3 +7,4 @@
         startupDelaySeconds: 20
         checkIntervalMinutes: 60
         relaunchAfterInstall: true
+        useAlpha: false
