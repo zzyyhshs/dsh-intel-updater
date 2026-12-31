@@ -134,6 +134,7 @@ function emptyState() {
     stagedAt: null,
     installedVersionAtStage: null,
     helperPid: null,
+    preparePid: null,
     appliedVersion: null,
     appliedAt: null,
     lastApplyResult: null,
@@ -412,6 +413,29 @@ class IntelUpdater {
     }
   }
 
+  preparedAppPath(version) {
+    if (this.appPath === undefined || typeof version !== 'string' || version === '') return null
+    return join(dirname(this.appPath), `.DSH-Update-${version}.app`)
+  }
+
+  prepareTempAppPath(version, pid) {
+    if (this.appPath === undefined || typeof version !== 'string' || version === '') return null
+    return join(dirname(this.appPath), `.DSH-Update-${version}-p${pid}.app`)
+  }
+
+  async isPreparedApp(version) {
+    const app = this.preparedAppPath(version)
+    if (app === null) return false
+    try {
+      const info = await stat(app)
+      if (!info.isDirectory()) return false
+      if ((await readBundleVersion(app)) !== version) return false
+      return (await readBundleIdentifier(app)) === 'com.deepseek.harness'
+    } catch {
+      return false
+    }
+  }
+
   async stopHelper(state) {
     const pid = Number(state.helperPid)
     if (isHelperAlive(pid)) {
@@ -436,18 +460,111 @@ class IntelUpdater {
       const stage = join(dirname(this.appPath), `.DSH-Update-${state.stagedVersion}-p${pid}.app`)
       await rm(stage, { recursive: true, force: true }).catch(() => {})
     }
+    if (state.stagedVersion !== null && this.appPath !== undefined) {
+      const prepared = this.preparedAppPath(state.stagedVersion)
+      if (prepared !== null) await rm(prepared, { recursive: true, force: true }).catch(() => {})
+    }
     state.helperPid = null
   }
 
-  async ensureHelper(state, installedVersion) {
+  async stopPreparation(state, removePrepared = true) {
+    const pid = Number(state.preparePid)
+    if (isHelperAlive(pid)) {
+      try {
+        process.kill(pid, 'SIGTERM')
+      } catch {
+        // The helper may have just exited.
+      }
+      for (let attempt = 0; attempt < 20 && isPidAlive(pid); attempt += 1) {
+        await new Promise((resolveDelay) => setTimeout(resolveDelay, 100))
+      }
+      if (isHelperAlive(pid)) {
+        try {
+          process.kill(pid, 'SIGKILL')
+        } catch {
+          // Already gone.
+        }
+      }
+      await this.log(`stopped update preparation helper pid=${pid}`)
+    }
+    if (Number.isInteger(pid) && pid > 0 && state.stagedVersion !== null) {
+      const temp = this.prepareTempAppPath(state.stagedVersion, pid)
+      if (temp !== null) await rm(temp, { recursive: true, force: true }).catch(() => {})
+    }
+    if (removePrepared && state.stagedVersion !== null) {
+      const prepared = this.preparedAppPath(state.stagedVersion)
+      if (prepared !== null) await rm(prepared, { recursive: true, force: true }).catch(() => {})
+    }
+    state.preparePid = null
+  }
+
+  async ensurePreparation(state, installedVersion) {
     if (state.stagedVersion === null || state.stagedDmgPath === null || state.stagedSha256 === null) return false
+    if (!isNewerVersion(state.stagedVersion, installedVersion)) return false
+    if (state.installedVersionAtStage !== installedVersion) {
+      await this.log(`not preparing update: staged for ${state.installedVersionAtStage}, installed is ${installedVersion}`)
+      return false
+    }
+    if (!(await fileExists(state.stagedDmgPath))) {
+      await this.log('not preparing update: staged DMG is missing')
+      return false
+    }
+    const pid = Number(state.preparePid)
+    if (isHelperAlive(pid)) return true
+    if (await this.isPreparedApp(state.stagedVersion)) {
+      state.preparePid = null
+      return true
+    }
+    if (state.preparePid !== null) {
+      await this.stopPreparation(state, true)
+    } else if (this.appPath !== undefined) {
+      const prepared = this.preparedAppPath(state.stagedVersion)
+      if (prepared !== null) await rm(prepared, { recursive: true, force: true }).catch(() => {})
+    }
+    const appPath = this.requireAppPath()
+    await stat(this.helperPath)
+    const environment = {
+      ...process.env,
+      HELPER_MODE: 'prepare',
+      APP_PATH: appPath,
+      DMG_PATH: state.stagedDmgPath,
+      EXPECTED_VERSION: state.stagedVersion,
+      EXPECTED_CURRENT_VERSION: state.installedVersionAtStage,
+      EXPECTED_SHA256: state.stagedSha256,
+      CACHE_DIR: this.cacheDir,
+      RELAUNCH_AFTER_INSTALL: '0',
+      REQUEST_QUIT_AFTER_STAGE: '0',
+    }
+    const child = spawn('/bin/bash', [this.helperPath], {
+      cwd: this.cacheDir,
+      env: environment,
+      detached: true,
+      stdio: 'ignore',
+    })
+    if (child.pid === undefined) throw new Error('The update preparation helper did not start')
+    await new Promise((resolveSpawn, rejectSpawn) => {
+      child.once('error', rejectSpawn)
+      child.once('spawn', resolveSpawn)
+    })
+    child.unref()
+    state.preparePid = child.pid
+    await this.log(`spawned update preparation helper pid=${child.pid} for ${state.stagedVersion}`)
+    return true
+  }
+
+  async ensureHelper(state, installedVersion) {
+    if (state.stagedVersion === null) return false
     if (!isNewerVersion(state.stagedVersion, installedVersion)) return false
     if (state.installedVersionAtStage !== installedVersion) {
       await this.log(`not starting helper: staged for ${state.installedVersionAtStage}, installed is ${installedVersion}`)
       return false
     }
-    if (!(await fileExists(state.stagedDmgPath))) {
-      await this.log('not starting helper: staged DMG is missing')
+    if (state.preparePid !== null && isHelperAlive(Number(state.preparePid))) {
+      await this.log('not starting helper: update preparation is still running')
+      return false
+    }
+    if (!(await this.isPreparedApp(state.stagedVersion))) {
+      await this.log('not starting helper: prepared app is missing or invalid')
       return false
     }
     const pid = Number(state.helperPid)
@@ -457,11 +574,10 @@ class IntelUpdater {
     await stat(this.helperPath)
     const environment = {
       ...process.env,
+      HELPER_MODE: 'apply',
       APP_PATH: appPath,
-      DMG_PATH: state.stagedDmgPath,
       EXPECTED_VERSION: state.stagedVersion,
       EXPECTED_CURRENT_VERSION: state.installedVersionAtStage,
-      EXPECTED_SHA256: state.stagedSha256,
       CACHE_DIR: this.cacheDir,
       RELAUNCH_AFTER_INSTALL: this.settings.relaunchAfterInstall ? '1' : '0',
       REQUEST_QUIT_AFTER_STAGE: this.settings.relaunchAfterInstall ? '1' : '0',
@@ -495,12 +611,14 @@ class IntelUpdater {
         if (isHelperAlive(Number(state.helperPid))) await this.stopHelper(state)
         else state.helperPid = null
       }
+      if (state.preparePid !== null) await this.stopPreparation(state, false)
       state.lastApplyResult = (await this.readLastApply()) ?? state.lastApplyResult
       return
     }
 
     if (!isNewerVersion(state.stagedVersion, installedVersion)) {
       if (state.helperPid !== null && isHelperAlive(Number(state.helperPid))) await this.stopHelper(state)
+      await this.stopPreparation(state, true)
       const staged = state.stagedVersion
       state.appliedVersion = staged
       state.appliedAt = isoNow()
@@ -524,14 +642,19 @@ class IntelUpdater {
       state.stagedAt = null
       state.installedVersionAtStage = null
       state.helperPid = null
+      state.preparePid = null
       await this.cleanDownloads(null)
       return
     }
 
     // A verified newer download waits for the user's Update click. Keep it staged.
     if (state.helperPid !== null && !isHelperAlive(Number(state.helperPid))) state.helperPid = null
+    if (state.preparePid !== null && !isHelperAlive(Number(state.preparePid))) {
+      await this.stopPreparation(state, false)
+    }
     if (state.stagedDmgPath === null || !(await fileExists(state.stagedDmgPath))) {
       if (state.helperPid !== null && isHelperAlive(Number(state.helperPid))) await this.stopHelper(state)
+      await this.stopPreparation(state, true)
       const staged = state.stagedVersion
       state.stagedVersion = null
       state.stagedDmgPath = null
@@ -541,6 +664,7 @@ class IntelUpdater {
       state.stagedAt = null
       state.installedVersionAtStage = null
       state.helperPid = null
+      state.preparePid = null
       state.lastCheckResult = 'error'
       state.lastCheckError = `Staged update ${staged} is missing its DMG; run intel_updater_check to download it again.`
       await this.cleanDownloads(null)
@@ -554,6 +678,14 @@ class IntelUpdater {
     const runtimeVersion = await this.getCurrentVersion()
     const installedVersion = (await this.getDiskVersion()) ?? runtimeVersion
     await this.reconcileState(state, runtimeVersion, installedVersion)
+    if (!this.disabled && state.stagedVersion !== null
+      && (state.helperPid === null || !isHelperAlive(Number(state.helperPid)))) {
+      try {
+        await this.ensurePreparation(state, installedVersion)
+      } catch (error) {
+        await this.log(`starting update preparation failed: ${errorText(error)}`)
+      }
+    }
     await this.writeState(state)
   }
 
@@ -591,9 +723,19 @@ class IntelUpdater {
       }
     }
     const helperRunning = state.helperPid !== null && isHelperAlive(Number(state.helperPid))
+    const prepareRunning = state.preparePid !== null && isHelperAlive(Number(state.preparePid))
     const stagedFileExists = state.stagedVersion !== null && state.stagedDmgPath !== null && await fileExists(state.stagedDmgPath)
     const stagedVersion = stagedFileExists ? state.stagedVersion : null
+    const prepared = stagedVersion !== null && await this.isPreparedApp(stagedVersion)
     const updateReady = stagedVersion !== null
+      && prepared
+      && !helperRunning
+      && !prepareRunning
+      && pendingRestart === null
+      && installedVersion !== null
+      && isNewerVersion(stagedVersion, installedVersion)
+    const preparingUpdate = stagedVersion !== null
+      && !updateReady
       && !helperRunning
       && pendingRestart === null
       && installedVersion !== null
@@ -619,6 +761,10 @@ class IntelUpdater {
       stagedSha256: stagedVersion === null ? null : state.stagedSha256,
       helperPid: helperRunning ? state.helperPid : null,
       helperRunning,
+      preparePid: prepareRunning ? state.preparePid : null,
+      prepareRunning,
+      preparedVersion: prepared ? stagedVersion : null,
+      preparingUpdate,
       pendingRestartVersion: pendingRestart,
       updateReady,
       appliedVersion: state.appliedVersion,
@@ -641,7 +787,7 @@ class IntelUpdater {
       checking: 'checking',
       'up-to-date': 'up to date',
       'update-available': 'downloading an update',
-      staged: 'update downloaded, waiting for the Update button',
+      staged: 'update downloaded, preparing or ready to install',
       cancelled: 'cancelled by user',
       'no-release': 'no matching release',
       error: 'failed',
@@ -656,21 +802,23 @@ class IntelUpdater {
       lines.push(`Pending restart: ${status.pendingRestartVersion} is installed on disk; quit and relaunch DSH to finish.`)
     }
     if (status.helperRunning) {
-      lines.push(`Update installation: requested for ${status.stagedVersion ?? 'the downloaded update'}; helper pid ${status.helperPid} is waiting for DSH to exit.`)
+      lines.push(`Update installation: requested for ${status.stagedVersion ?? 'the downloaded update'}; helper pid ${status.helperPid} is installing it${status.relaunchAfterInstall ? ' and will reopen DSH' : ''}.`)
+    } else if (status.preparingUpdate) {
+      lines.push(`Update preparation: ${status.stagedVersion} is downloaded; the replacement is being prepared${status.preparePid === null ? '' : ` (helper pid ${status.preparePid})`}. The Update button will appear when it is ready.`)
     } else if (status.updateReady) {
-      lines.push(`Update ready: ${status.stagedVersion} is downloaded and verified; click Update in the DSH sidebar to install it.`)
+      lines.push(`Update ready: ${status.stagedVersion} is prepared; click Update in the DSH sidebar to ${status.relaunchAfterInstall ? 'quit and restart DSH immediately' : 'start installation'}.`)
     }
     lines.push(
       `Source repository: ${status.repository}`,
       `Auto-check: ${status.checkOnStartup ? 'on at startup' : 'off at startup'}; every ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`,
-      `Automatic download: on while the plugin is enabled${status.relaunchAfterInstall ? '; reopen DSH after install' : ''}`,
+      `Automatic download: on while the plugin is enabled; updates prepare in the background${status.relaunchAfterInstall ? '; DSH quits and reopens after clicking Update' : ''}`,
       `Last check: ${status.lastCheckAt ?? 'never'}${status.lastCheckResult === null ? '' : ` (${resultLabels[status.lastCheckResult] ?? status.lastCheckResult})`}${status.lastCheckError === null ? '' : ` - ${status.lastCheckError}`}`,
       `Latest release: ${status.latestVersion ?? 'not checked'}${status.latestTag === null ? '' : ` (${status.latestTag}${status.latestCommit === null ? '' : `, commit ${status.latestCommit.slice(0, 12)}`})`}`,
     )
     if (status.stagedVersion === null && status.pendingRestartVersion === null && !status.helperRunning) {
       lines.push('Staged update: none')
-    } else if (status.stagedVersion !== null && !status.updateReady && !status.helperRunning && status.pendingRestartVersion === null) {
-      lines.push(`Staged update: ${status.stagedVersion} is present but not ready to install; run intel_updater_check to verify it again.`)
+    } else if (status.preparingUpdate) {
+      lines.push(`Staged update: ${status.stagedVersion} is preparing; the Update button will appear when the replacement is ready.`)
     }
     if (status.cancelledVersion !== null) {
       lines.push(`Cancelled version: ${status.cancelledVersion} (automatic retry skipped; intel_updater_check retries it)`)
@@ -748,10 +896,14 @@ class IntelUpdater {
       if (state.stagedVersion === source.version && state.stagedDmgPath !== null && await fileExists(state.stagedDmgPath)) {
         state.installedVersionAtStage = installedVersion
         if (isHelperAlive(Number(state.helperPid)) === false) state.helperPid = null
+        await this.ensurePreparation(state, installedVersion)
         state.lastCheckResult = 'staged'
         await this.writeState(state)
-        await this.log(`check finished: ${source.version} already downloaded; waiting for the user to click Update`)
-        return `Update ${source.version} is already downloaded and verified. Click Update in the DSH sidebar to install it. Installed on disk is still ${installedVersion}.`
+        const preparedNow = await this.isPreparedApp(source.version)
+        await this.log(`check finished: ${source.version} already downloaded; ${preparedNow ? 'prepared' : 'preparing the replacement'}`)
+        return preparedNow
+          ? `Update ${source.version} is already downloaded and prepared. Click Update in the DSH sidebar to quit and restart DSH immediately. Installed on disk is still ${installedVersion}.`
+          : `Update ${source.version} is already downloaded; preparing the replacement in the background. The Update button will appear when it is ready. Installed on disk is still ${installedVersion}.`
       }
 
       const checksums = parseChecksums(await this.fetchText(candidate.sums.browser_download_url))
@@ -796,7 +948,10 @@ class IntelUpdater {
         throw new Error('Update check cancelled because the plugin was disabled')
       }
 
-      if (state.stagedVersion !== null && state.stagedVersion !== source.version) await this.stopHelper(state)
+      if (state.stagedVersion !== null) {
+        await this.stopHelper(state)
+        await this.stopPreparation(state, true)
+      }
       state.stagedVersion = source.version
       state.stagedDmgPath = destination
       state.stagedSha256 = actualHash
@@ -805,18 +960,19 @@ class IntelUpdater {
       state.stagedAt = isoNow()
       state.installedVersionAtStage = installedVersion
       state.helperPid = null
+      state.preparePid = null
       state.cancelledVersion = null
       state.pendingRestartVersion = null
       state.pendingRestartAt = null
       state.lastCheckResult = 'staged'
       state.lastCheckError = null
+      await this.ensurePreparation(state, installedVersion)
       await this.writeState(state)
       await this.cleanDownloads(destination)
       await this.log(`downloaded and verified ${source.version} (${candidate.tag}) at ${destination}`)
 
-      await this.writeState(state)
-      await this.log(`check finished: ${source.version} downloaded; waiting for the user to click Update`)
-      return `Update ${source.version} (${candidate.tag}, commit ${source.commit.slice(0, 12)}) downloaded and verified. Click Update in the DSH sidebar to install it. Installed on disk is still ${installedVersion}.`
+      await this.log(`check finished: ${source.version} downloaded; preparing the replacement in the background`)
+      return `Update ${source.version} (${candidate.tag}, commit ${source.commit.slice(0, 12)}) downloaded and verified. Preparing the replacement in the background; the Update button will appear when it is ready. Installed on disk is still ${installedVersion}.`
     } catch (error) {
       state.lastCheckResult = 'error'
       state.lastCheckError = errorText(error)
@@ -842,6 +998,7 @@ class IntelUpdater {
     }
     const version = state.stagedVersion
     await this.stopHelper(state)
+    await this.stopPreparation(state, true)
     if (state.stagedDmgPath !== null) await rm(state.stagedDmgPath, { force: true }).catch(() => {})
     state.stagedVersion = null
     state.stagedDmgPath = null
@@ -851,6 +1008,7 @@ class IntelUpdater {
     state.stagedAt = null
     state.installedVersionAtStage = null
     state.helperPid = null
+    state.preparePid = null
     state.cancelledVersion = version
     state.lastCheckResult = 'cancelled'
     state.lastCheckError = null
@@ -883,6 +1041,13 @@ class IntelUpdater {
       await this.writeState(state)
       return `Update ${version} installation is already requested; quit and relaunch DSH to finish.`
     }
+    if (state.preparePid !== null) {
+      if (isHelperAlive(Number(state.preparePid))) {
+        await this.writeState(state)
+        return `Update ${version} is still being prepared; the Update button will return when it is ready.`
+      }
+      state.preparePid = null
+    }
     state.installedVersionAtStage = installedVersion
     state.helperPid = null
     state.cancelledVersion = null
@@ -890,8 +1055,12 @@ class IntelUpdater {
     try {
       const started = await this.ensureHelper(state, installedVersion)
       if (!started) {
+        const preparedNow = await this.isPreparedApp(version)
+        if (!preparedNow) await this.ensurePreparation(state, installedVersion)
         await this.writeState(state)
-        return `Update ${version} is not ready to install; run intel_updater_check to download it again.`
+        return preparedNow
+          ? `Update ${version} is not ready to install yet; run intel_updater_check to refresh the update state.`
+          : `Update ${version} is still being prepared; the Update button will return when it is ready.`
       }
       await this.writeState(state)
       await this.log(`user requested installation of ${version}`)
@@ -911,6 +1080,7 @@ class IntelUpdater {
     await this.ensureDirs()
     const state = await this.readState()
     await this.stopHelper(state)
+    await this.stopPreparation(state, true)
     if (state.stagedDmgPath !== null) await rm(state.stagedDmgPath, { force: true }).catch(() => {})
     const staged = state.stagedVersion
     state.stagedVersion = null
@@ -921,13 +1091,14 @@ class IntelUpdater {
     state.stagedAt = null
     state.installedVersionAtStage = null
     state.helperPid = null
+    state.preparePid = null
     if (state.lastCheckResult === 'checking' || state.lastCheckResult === 'update-available' || state.lastCheckResult === 'staged') {
       state.lastCheckResult = 'cancelled'
     }
     state.lastCheckError = null
     await this.writeState(state, true)
     await this.cleanDownloads(null)
-    await this.log(`plugin disabled; ${staged === null ? 'no staged update' : `cleared staged update ${staged}`} and stopped any update helper`)
+    await this.log(`plugin disabled; ${staged === null ? 'no staged update' : `cleared staged update ${staged}`} and stopped any update helpers`)
   }
 
   async handleDisable() {
@@ -956,7 +1127,7 @@ export function apply(ctx, config = {}) {
 
   const statusTool = {
     name: 'intel_updater_status',
-    description: 'Show the DSH Intel Mac updater state: running and on-disk versions, pending restart, latest checked release, staged download, helper process, backup path, and the last apply result.',
+    description: 'Show the DSH Intel Mac updater state: running and on-disk versions, pending restart, latest checked release, downloaded and prepared update state, helper processes, backup path, and the last apply result.',
     parameters: noArguments(),
     output: textOutput(),
     host: 'independent',
@@ -966,7 +1137,7 @@ export function apply(ctx, config = {}) {
 
   const checkTool = {
     name: 'intel_updater_check',
-    description: 'Check the configured GitHub repository now for a newer Intel macOS DSH release and automatically download and verify it. Downloading does not install or quit DSH; the user installs a downloaded update by clicking Update in the DSH sidebar. Updates are unsigned and not notarized. May download hundreds of megabytes.',
+    description: 'Check the configured GitHub repository now for a newer Intel macOS DSH release, automatically download and verify it, and prepare the replacement app in the background. Preparing does not install, quit, or restart DSH; the user starts installation by clicking Update in the DSH sidebar. Updates are unsigned and not notarized. May download hundreds of megabytes.',
     parameters: noArguments(),
     output: textOutput(),
     host: 'independent',
@@ -982,7 +1153,7 @@ export function apply(ctx, config = {}) {
 
   const cancelTool = {
     name: 'intel_updater_cancel',
-    description: 'Cancel a downloaded or pending DSH Intel Mac update: stop the waiting helper, delete the downloaded DMG, and suppress automatic retries for that version until a newer release appears. Does not change the installed app. A later intel_updater_check retries it.',
+    description: 'Cancel a downloading, preparing, prepared, or pending DSH Intel Mac update: stop the preparation or installation helper, delete the downloaded DMG and prepared app, and suppress automatic retries for that version until a newer release appears. Does not change the installed app. A later intel_updater_check retries it.',
     parameters: noArguments(),
     output: textOutput(),
     host: 'independent',

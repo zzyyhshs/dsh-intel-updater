@@ -12,7 +12,7 @@ window.__ModuleLoader__.load({
     const zh = {
       nav: 'DSH 更新',
       title: 'DSH Intel Mac 更新',
-      intro: '插件启用时会自动检查 GitHub Releases，并在发现新版本后下载、校验安装包。出现“更新”按钮后，点击它才会安装；安装完成后默认自动退出并重启 DSH。没有新版本时不会显示该按钮。',
+      intro: '插件启用时会自动检查 GitHub Releases，并在发现新版本后下载、校验，再在后台准备好替换应用。准备好后左下角才会出现“更新”按钮；点击后 DSH 会立即退出，替换应用并自动重新打开。没有新版本或尚未准备好时不会显示该按钮。',
       running: '正在运行',
       onDisk: '磁盘上的应用',
       latest: '最新版本',
@@ -20,14 +20,15 @@ window.__ModuleLoader__.load({
       checking: '正在检查…',
       update: '更新',
       updating: '正在更新…',
-      updateTitle: '安装已下载的新版本（退出 DSH 后完成）',
-      updateTitleAuto: '安装已下载的新版本并自动重启 DSH',
+      updateTitle: '安装已准备好的新版本（退出 DSH 后完成）',
+      updateTitleAuto: '立即安装已准备好的新版本并自动重启 DSH',
       loading: '正在读取更新状态…',
       notChecked: '尚未检查更新。',
       upToDate: '已是最新版本（{version}）。',
       downloading: '发现新版本 {version}，正在自动下载并校验…',
-      updateReady: '新版本 {version} 已下载并校验。点击左下角“更新”按钮安装。',
-      updateReadyAuto: '新版本 {version} 已下载并校验。点击左下角“更新”按钮后，DSH 会自动退出并重启完成更新。',
+      preparing: '新版本 {version} 已下载，正在后台准备替换应用；准备好后左下角会出现“更新”按钮。',
+      updateReady: '新版本 {version} 已准备好。点击左下角“更新”按钮安装。',
+      updateReadyAuto: '新版本 {version} 已准备好。点击左下角“更新”按钮后，DSH 会立即退出并自动重启完成更新。',
       installing: '已开始安装 {version}，退出并重新打开 DSH 后完成。',
       installingAuto: '已开始安装 {version}，DSH 将自动退出并重启。',
       pendingRestart: '{version} 已安装到磁盘，请退出并重新打开 DSH 完成更新。',
@@ -39,7 +40,7 @@ window.__ModuleLoader__.load({
     const en = {
       nav: 'DSH updates',
       title: 'DSH Intel Mac updates',
-      intro: 'While this plugin is enabled, it checks GitHub Releases automatically and downloads and verifies new Intel builds. An update is installed only after you click Update in the sidebar; by default DSH then quits and restarts automatically. The button is hidden when no newer version is available.',
+      intro: 'While this plugin is enabled, it checks GitHub Releases automatically, downloads and verifies new Intel builds, and prepares the replacement app in the background. The Update button appears in the sidebar once the update is ready; clicking it makes DSH quit immediately, replace the app, and reopen automatically. The button is hidden when no newer version is available or preparation is still in progress.',
       running: 'Running',
       onDisk: 'On-disk app',
       latest: 'Latest release',
@@ -47,14 +48,15 @@ window.__ModuleLoader__.load({
       checking: 'Checking…',
       update: 'Update',
       updating: 'Updating…',
-      updateTitle: 'Install the downloaded update (finishes after DSH exits)',
-      updateTitleAuto: 'Install the downloaded update and restart DSH automatically',
+      updateTitle: 'Install the prepared update (finishes after DSH exits)',
+      updateTitleAuto: 'Install the prepared update now and restart DSH automatically',
       loading: 'Reading update status…',
       notChecked: 'Updates have not been checked yet.',
       upToDate: 'Up to date ({version}).',
       downloading: 'New version {version} found; downloading and verifying…',
-      updateReady: 'Version {version} is downloaded and verified. Click Update in the sidebar to install it.',
-      updateReadyAuto: 'Version {version} is downloaded and verified. Click Update in the sidebar; DSH will automatically quit and restart to finish.',
+      preparing: 'Version {version} is downloaded; preparing the replacement in the background. The Update button will appear when it is ready.',
+      updateReady: 'Version {version} is ready. Click Update in the sidebar to install it.',
+      updateReadyAuto: 'Version {version} is ready. Click Update in the sidebar; DSH will quit and restart immediately.',
       installing: 'Installing {version}; quit and reopen DSH to finish.',
       installingAuto: 'Installing {version}; DSH will quit and restart automatically.',
       pendingRestart: '{version} is installed on disk. Quit and reopen DSH to finish the update.',
@@ -174,6 +176,9 @@ window.__ModuleLoader__.load({
         cursor: not-allowed;
         opacity: 0.55;
       }
+      .dsi-foot-button[aria-busy='true'] {
+        opacity: 0.85;
+      }
       .dsi-foot {
         flex: none;
         display: flex;
@@ -211,6 +216,24 @@ window.__ModuleLoader__.load({
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+      .dsi-spinner {
+        flex: none;
+        box-sizing: border-box;
+        width: 16px;
+        height: 16px;
+        border: 1.5px solid currentColor;
+        border-right-color: transparent;
+        border-radius: 50%;
+        opacity: 0.75;
+        animation: dsi-spin 0.8s linear infinite;
+      }
+      .dsi-foot-rail .dsi-spinner {
+        width: 18px;
+        height: 18px;
+      }
+      @keyframes dsi-spin {
+        to { transform: rotate(360deg); }
       }
       .dsi-foot.dsi-foot-rail {
         width: 36px;
@@ -339,6 +362,7 @@ window.__ModuleLoader__.load({
           if (status.pendingRestartVersion !== null) return t('pendingRestart', { version: status.pendingRestartVersion })
           if (status.helperRunning) return t(status.relaunchAfterInstall ? 'installingAuto' : 'installing', { version: status.stagedVersion ?? status.latestVersion ?? '' })
           if (status.updateReady) return t(status.relaunchAfterInstall ? 'updateReadyAuto' : 'updateReady', { version: status.stagedVersion })
+          if (status.preparingUpdate) return t('preparing', { version: status.stagedVersion ?? status.latestVersion ?? '' })
           if (status.lastCheckResult === 'checking') return t('checking')
           if (status.lastCheckResult === 'error') return status.lastCheckError ?? t('checkFailed')
           if (status.latestIsNewer) return t('downloading', { version: status.latestVersion ?? '' })
@@ -378,21 +402,28 @@ window.__ModuleLoader__.load({
           const t = props.t ?? boundT
           const snap = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
           const status = snap.status
-          if (status === null || status.updateReady !== true) return null
-          const busy = snap.action === 'updating'
+          if (status === null) return null
+          const installing = status.helperRunning === true
+          if (status.updateReady !== true && !installing) return null
+          const busy = snap.action === 'updating' || installing
           const updateTitle = status.relaunchAfterInstall ? t('updateTitleAuto') : t('updateTitle')
-          const title = snap.error === null ? updateTitle : `${updateTitle}: ${snap.error}`
+          const title = installing
+            ? t(status.relaunchAfterInstall ? 'installingAuto' : 'installing', { version: status.stagedVersion ?? status.latestVersion ?? '' })
+            : (snap.error === null ? updateTitle : `${updateTitle}: ${snap.error}`)
+          const icon = busy
+            ? h('span', { className: 'dsi-spinner', 'aria-hidden': true })
+            : h(UpdaterIcon, { size: props.wide ? 16 : 18 })
           return h('div', { className: props.wide ? 'dsi-foot' : 'dsi-foot dsi-foot-rail' },
             h('button', {
               type: 'button',
               className: 'dsi-foot-button',
               title,
-              'aria-label': t('update'),
+              'aria-label': busy ? t('updating') : t('update'),
               'aria-busy': busy ? 'true' : undefined,
               disabled: busy,
               onClick: () => { void store.update().catch(() => {}) },
             },
-            h(UpdaterIcon, { size: props.wide ? 16 : 18 }),
+            icon,
             props.wide ? h('span', { className: 'dsi-foot-label' }, busy ? t('updating') : t('update')) : null))
         }
 
