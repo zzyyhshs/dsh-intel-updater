@@ -23,7 +23,7 @@ export const inject = ['tools']
 
 const execFileAsync = promisify(execFile)
 const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url))
-const USER_AGENT = 'dsh-intel-updater/0.4.0'
+const USER_AGENT = 'dsh-intel-updater/0.3.0'
 const DEFAULT_CONFIG = Object.freeze({
   repository: 'zzyyhshs/deepseek-harness',
   checkOnStartup: true,
@@ -31,7 +31,6 @@ const DEFAULT_CONFIG = Object.freeze({
   checkIntervalMinutes: 60,
   relaunchAfterInstall: true,
   useAlpha: false,
-  autoUpdate: false,
   appPath: '',
 })
 const CHECKER_INTERVAL_LIMIT_MS = 28 * 24 * 60 * 60 * 1000
@@ -57,7 +56,7 @@ async function resolveSchemaFactory() {
 
 const SchemaFactory = await resolveSchemaFactory()
 
-/** Validated plugin configuration; `useAlpha` and `autoUpdate` are volatile so Settings switches apply live. */
+/** Validated plugin configuration; `useAlpha` is volatile so the Settings switch applies live. */
 export const Config = SchemaFactory === null ? undefined : SchemaFactory.object({
   repository: SchemaFactory.string().default(DEFAULT_CONFIG.repository),
   checkOnStartup: SchemaFactory.boolean().default(DEFAULT_CONFIG.checkOnStartup),
@@ -65,7 +64,6 @@ export const Config = SchemaFactory === null ? undefined : SchemaFactory.object(
   checkIntervalMinutes: SchemaFactory.number().default(DEFAULT_CONFIG.checkIntervalMinutes),
   relaunchAfterInstall: SchemaFactory.boolean().default(DEFAULT_CONFIG.relaunchAfterInstall),
   useAlpha: SchemaFactory.boolean().default(DEFAULT_CONFIG.useAlpha).volatile(),
-  autoUpdate: SchemaFactory.boolean().default(DEFAULT_CONFIG.autoUpdate).volatile(),
   appPath: SchemaFactory.string().default(DEFAULT_CONFIG.appPath),
 })
 
@@ -111,9 +109,6 @@ function resolveSettings(config) {
     relaunchAfterInstall: boolValue(input.relaunchAfterInstall, DEFAULT_CONFIG.relaunchAfterInstall),
     get useAlpha() {
       return readBooleanSetting(input.useAlpha, DEFAULT_CONFIG.useAlpha)
-    },
-    get autoUpdate() {
-      return readBooleanSetting(input.autoUpdate, DEFAULT_CONFIG.autoUpdate)
     },
     appPath: typeof input.appPath === 'string' ? input.appPath.trim() : '',
   }
@@ -224,7 +219,6 @@ class IntelUpdater {
     this.helperPath = join(PLUGIN_DIR, 'apply-update.sh')
     this.appPath = settings.appPath !== '' ? resolve(settings.appPath) : detectAppPath()
     this.runningCheck = null
-    this.autoInstallRunning = null
     this.disabled = false
     this.supported = process.platform === 'darwin' && process.arch === 'x64'
   }
@@ -618,50 +612,6 @@ class IntelUpdater {
     return true
   }
 
-  async maybeAutoInstall(state, installedVersion) {
-    if (this.disabled || this.settings.autoUpdate !== true) return false
-    if (state.pendingRestartVersion !== null || state.stagedVersion === null) return false
-    if (!this.isVersionAllowed(state.stagedVersion)) return false
-    if (!isNewerVersion(state.stagedVersion, installedVersion)) return false
-    if (this.autoInstallRunning !== null) return false
-    if (state.helperPid !== null && isHelperAlive(Number(state.helperPid))) return true
-    if (state.preparePid !== null && isHelperAlive(Number(state.preparePid))) return false
-    if (!(await this.isPreparedApp(state.stagedVersion))) return false
-    const running = this.installPrepared(state, installedVersion, 'auto-update')
-      .catch((error) => this.log(`automatic update installation failed: ${errorText(error)}`))
-      .finally(() => { this.autoInstallRunning = null })
-    this.autoInstallRunning = running
-    await running
-    return true
-  }
-
-  async pollAutoUpdate() {
-    if (this.disabled || this.settings.autoUpdate !== true) return false
-    if (this.autoInstallRunning !== null) return false
-    const state = await this.readState()
-    if (state.stagedVersion === null) return false
-    if (state.helperPid !== null && isHelperAlive(Number(state.helperPid))) return false
-    const runtimeVersion = await this.getCurrentVersion()
-    const installedVersion = (await this.getDiskVersion()) ?? runtimeVersion
-    if (!isNewerVersion(state.stagedVersion, installedVersion)) return false
-    if (state.preparePid !== null && isHelperAlive(Number(state.preparePid))) return false
-    if (!(await this.isPreparedApp(state.stagedVersion))) {
-      try {
-        const started = await this.ensurePreparation(state, installedVersion)
-        if (started) {
-          await this.log(`automatic update: resumed preparation for ${state.stagedVersion}`)
-          await this.writeState(state)
-        }
-      } catch (error) {
-        await this.log(`automatic update preparation failed: ${errorText(error)}`)
-      }
-      return false
-    }
-    const started = await this.maybeAutoInstall(state, installedVersion)
-    if (started) await this.writeState(state)
-    return started
-  }
-
   async ensureHelper(state, installedVersion) {
     if (state.stagedVersion === null) return false
     if (!this.isVersionAllowed(state.stagedVersion)) {
@@ -811,9 +761,7 @@ class IntelUpdater {
       state.lastCheckError = `Staged update ${staged} is missing its DMG; run intel_updater_check to download it again.`
       await this.cleanDownloads(null)
       await this.log(`staged update ${staged} is missing its DMG; cleared`)
-      return
     }
-    await this.maybeAutoInstall(state, installedVersion)
   }
 
   async reconcile() {
@@ -830,7 +778,6 @@ class IntelUpdater {
         await this.log(`starting update preparation failed: ${errorText(error)}`)
       }
     }
-    await this.maybeAutoInstall(state, installedVersion)
     await this.writeState(state)
   }
 
@@ -900,7 +847,6 @@ class IntelUpdater {
       installedVersion,
       repository: this.settings.repository,
       useAlpha,
-      autoUpdate: this.settings.autoUpdate === true,
       lastCheckAt: state.lastCheckAt,
       lastCheckResult: state.lastCheckResult,
       lastCheckError: state.lastCheckError,
@@ -931,7 +877,6 @@ class IntelUpdater {
       startupDelaySeconds: this.settings.startupDelaySeconds,
       checkIntervalMinutes: this.settings.checkIntervalMinutes,
       relaunchAfterInstall: this.settings.relaunchAfterInstall,
-      autoUpdateRunning: this.autoInstallRunning !== null,
     }
   }
 
@@ -967,7 +912,6 @@ class IntelUpdater {
       `Source repository: ${status.repository}`,
       `Auto-check: ${status.checkOnStartup ? 'on at startup' : 'off at startup'}; every ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`,
       `Automatic download: on while the plugin is enabled; updates prepare in the background${status.relaunchAfterInstall ? '; DSH quits and reopens after clicking Update' : ''}`,
-      `Automatic update: ${status.autoUpdate ? 'on (installs prepared updates automatically)' : 'off (click Update to install)'}`,
       `Alpha/prerelease updates: ${status.useAlpha ? 'included' : 'skipped (stable releases only)'}`,
       `Last check: ${status.lastCheckAt ?? 'never'}${status.lastCheckResult === null ? '' : ` (${resultLabels[status.lastCheckResult] ?? status.lastCheckResult})`}${status.lastCheckError === null ? '' : ` - ${status.lastCheckError}`}`,
       `Latest release: ${status.latestVersion ?? 'not checked'}${status.latestTag === null ? '' : ` (${status.latestTag}${status.latestCommit === null ? '' : `, commit ${status.latestCommit.slice(0, 12)}`})`}`,
@@ -1139,7 +1083,6 @@ class IntelUpdater {
       await this.writeState(state)
       await this.cleanDownloads(destination)
       await this.log(`downloaded and verified ${source.version} (${candidate.tag}) at ${destination}`)
-      await this.maybeAutoInstall(state, installedVersion)
 
       await this.log(`check finished: ${source.version} downloaded; preparing the replacement in the background`)
       return `Update ${source.version} (${candidate.tag}, commit ${source.commit.slice(0, 12)}) downloaded and verified. Preparing the replacement in the background; the Update button will appear when it is ready. Installed on disk is still ${installedVersion}.`
@@ -1218,14 +1161,6 @@ class IntelUpdater {
       }
       state.preparePid = null
     }
-    const message = await this.installPrepared(state, installedVersion, 'user')
-    await this.writeState(state)
-    return message
-  }
-
-  async installPrepared(state, installedVersion, source = 'user') {
-    const version = state.stagedVersion
-    if (version === null) return 'No verified update is ready. Run the manual check or wait for automatic download.'
     state.installedVersionAtStage = installedVersion
     state.helperPid = null
     state.cancelledVersion = null
@@ -1235,18 +1170,20 @@ class IntelUpdater {
       if (!started) {
         const preparedNow = await this.isPreparedApp(version)
         if (!preparedNow) await this.ensurePreparation(state, installedVersion)
+        await this.writeState(state)
         return preparedNow
           ? `Update ${version} is not ready to install yet; run intel_updater_check to refresh the update state.`
           : `Update ${version} is still being prepared; the Update button will return when it is ready.`
       }
-      await this.log(`${source === 'auto-update' ? 'automatic update requested installation of' : 'user requested installation of'} ${version}`)
-      const action = this.settings.relaunchAfterInstall
-        ? 'DSH will quit and restart automatically; confirm any quit prompt.'
-        : 'Quit and relaunch DSH to finish.'
-      return `Update ${version} installation started. ${action}`
+      await this.writeState(state)
+      await this.log(`user requested installation of ${version}`)
+      return this.settings.relaunchAfterInstall
+        ? `Update ${version} installation started. DSH will quit and restart automatically; confirm any quit prompt.`
+        : `Update ${version} installation started. Quit and relaunch DSH to finish.`
     } catch (error) {
       state.lastCheckResult = 'error'
       state.lastCheckError = errorText(error)
+      await this.writeState(state)
       await this.log(`starting the update helper failed: ${state.lastCheckError}`)
       throw error
     }
@@ -1308,33 +1245,6 @@ class IntelUpdater {
       : 'Alpha versions disabled; checking for stable releases now.'
   }
 
-  async setAutoUpdateSetting(value, editor, entry) {
-    if (editor === undefined || editor === null) throw new Error('Configuration cannot be saved in this profile')
-    if (entry === undefined || entry === null) throw new Error('Configuration entry is unavailable')
-    if (this.settings.autoUpdate === value) {
-      return `Automatic update is already ${value ? 'enabled' : 'disabled'}.`
-    }
-    await editor.edit(entry, (current) => ({ ...current, autoUpdate: value }))
-    await this.log(`automatic update ${value ? 'enabled' : 'disabled'}`)
-    if ((this.settings.autoUpdate === true) !== value) {
-      await this.log(`autoUpdate was saved as ${value}, but the live value is ${this.settings.autoUpdate}; configuration may need a reload`)
-    }
-    await this.refreshAfterAutoUpdateChange()
-    return value
-      ? 'Automatic update enabled; prepared updates will install and restart DSH automatically.'
-      : 'Automatic update disabled; prepared updates wait for the Update button.'
-  }
-
-  async refreshAfterAutoUpdateChange() {
-    if (this.runningCheck === null) {
-      try {
-        await this.reconcile()
-      } catch (error) {
-        await this.log(`automatic update settings reconciliation failed: ${errorText(error)}`)
-      }
-    }
-  }
-
   async refreshAfterSettingsChange() {
     if (this.runningCheck === null) {
       try {
@@ -1371,7 +1281,7 @@ export function apply(ctx, config = {}) {
 
   const statusTool = {
     name: 'intel_updater_status',
-    description: 'Show the DSH Intel Mac updater state: running and on-disk versions, pending restart, whether alpha/prerelease versions are included, whether automatic update is enabled, latest checked release, downloaded and prepared update state, helper processes, backup path, and the last apply result.',
+    description: 'Show the DSH Intel Mac updater state: running and on-disk versions, pending restart, whether alpha/prerelease versions are included, latest checked release, downloaded and prepared update state, helper processes, backup path, and the last apply result.',
     parameters: noArguments(),
     output: textOutput(),
     host: 'independent',
@@ -1503,22 +1413,6 @@ export function apply(ctx, config = {}) {
             sendJson(res, 200, { ok: true, message, status: await updater.getPublicStatus() })
             return
           }
-          if (pathname === '/dsh-intel-updater/auto-update') {
-            let body
-            try {
-              body = await readJsonBody(req)
-            } catch (error) {
-              sendJson(res, 400, { ok: false, error: errorText(error) })
-              return
-            }
-            if (body === null || typeof body !== 'object' || typeof body.autoUpdate !== 'boolean') {
-              sendJson(res, 400, { ok: false, error: 'autoUpdate must be a boolean' })
-              return
-            }
-            const message = await updater.setAutoUpdateSetting(body.autoUpdate, ctx.get('configEditor'), ctx.fiber?.entry)
-            sendJson(res, 200, { ok: true, message, status: await updater.getPublicStatus() })
-            return
-          }
           if (pathname === '/dsh-intel-updater/check') {
             const message = await updater.check('manual')
             sendJson(res, 200, { ok: true, message, status: await updater.getPublicStatus() })
@@ -1567,11 +1461,6 @@ export function apply(ctx, config = {}) {
     }, Math.min(CHECKER_INTERVAL_LIMIT_MS, settings.checkIntervalMinutes * 60_000))
     if (typeof timer.unref === 'function') timer.unref()
     timers.push({ timer, interval: true })
-    const autoUpdateTimer = setInterval(() => {
-      void updater.pollAutoUpdate().catch((error) => { void updater.log(`automatic update poll failed: ${errorText(error)}`) })
-    }, 5000)
-    if (typeof autoUpdateTimer.unref === 'function') autoUpdateTimer.unref()
-    timers.push({ timer: autoUpdateTimer, interval: true })
     void updater.reconcile().catch((error) => { void updater.log(`startup reconciliation failed: ${errorText(error)}`) })
     return () => {
       for (const entry of timers) {
