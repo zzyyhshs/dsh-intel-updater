@@ -19,7 +19,8 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "scripts"
   ],
   "engines": {
     "dsh": "^0.4.0-rc.2"

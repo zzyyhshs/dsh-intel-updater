@@ -1,0 +1,210 @@
+name: DSH compatibility
+
+# Keeps the Intel Mac updater plugin compatible with new DSH releases.
+# Scheduled runs (and manual dispatch) resolve the newest Intel Mac DSH release,
+# verify the plugin's engines.dsh range plus a real DSH schema smoke test, ask
+# GitHub Models (via GITHUB_TOKEN with models: read, no extra secret) to repair
+# the plugin when needed, validate, then commit, tag and publish the next
+# plugin Release automatically.
+on:
+  schedule:
+    - cron: '26 * * * *'
+  repository_dispatch:
+    types: [dsh-release]
+  workflow_dispatch:
+    inputs:
+      dsh_version:
+        description: 'DSH version to target (blank = latest Intel Mac release in DSH_RELEASE_REPO)'
+        required: false
+        default: ''
+        type: string
+      dry_run:
+        description: 'Only check and report; do not commit, tag, or release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  models: read
+
+concurrency:
+  group: dsh-compat
+  cancel-in-progress: false
+
+env:
+  DSH_RELEASE_REPO: zzyyhshs/deepseek-harness
+
+jobs:
+  compat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout plugin repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Resolve target DSH version
+        id: dsh
+        env:
+          INPUT_VERSION: ${{ inputs.dsh_version }}
+        run: |
+          set -euo pipefail
+          DISPATCH_VERSION="${{ github.event.client_payload.dsh_version }}"
+          TARGET="${INPUT_VERSION:-$DISPATCH_VERSION}"
+          if [ -n "$TARGET" ]; then
+            node -e "const v=process.argv[1]; if(!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(v)) { console.error('Invalid DSH version: '+v); process.exit(2) } process.stdout.write(JSON.stringify({ok:true,dshVersion:v})+'\n')" "$TARGET" > /tmp/dsh.json
+          else
+            node scripts/latest-dsh.mjs --repo "$DSH_RELEASE_REPO" > /tmp/dsh.json
+          fi
+          cat /tmp/dsh.json
+          node -e "const d=require('/tmp/dsh.json'); if(!d.ok) process.exit(1); console.log('version='+d.dshVersion); console.log('commit='+(d.dshCommit||'')); console.log('release_tag='+(d.releaseTag||''))" >> "$GITHUB_OUTPUT"
+
+      - name: Static range check
+        id: check
+        env:
+          DSH_VERSION: ${{ steps.dsh.outputs.version }}
+        run: |
+          set -euo pipefail
+          node - <<'NODE' > /tmp/check.json
+          const { evaluateCompatibility } = await import('./scripts/compat-check.mjs')
+          process.stdout.write(JSON.stringify(evaluateCompatibility({ pluginDir: process.cwd(), dshVersion: process.env.DSH_VERSION })))
+          NODE
+          cat /tmp/check.json
+          node -e "const c=require('/tmp/check.json'); console.log('ok='+c.ok); console.log('range_ok='+c.rangeOk); console.log('range='+c.range)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache DSH runtime
+        id: cache-dsh
+        uses: actions/cache@v4
+        with:
+          path: /tmp/dsh-runtime
+          key: dsh-runtime-${{ runner.os }}-node24-${{ steps.dsh.outputs.version }}
+
+      - name: Install matching DSH CLI
+        id: install-dsh
+        continue-on-error: true
+        env:
+          DSH_VERSION: ${{ steps.dsh.outputs.version }}
+          CACHE_HIT: ${{ steps.cache-dsh.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          if [ "${CACHE_HIT:-false}" != "true" ]; then
+            mkdir -p /tmp/dsh-runtime
+            cd /tmp/dsh-runtime
+            npm init -y >/dev/null
+            npm install --no-audit --no-fund --ignore-scripts --registry=https://registry.npmjs.org "@deepseek-ai/dsh@${DSH_VERSION}"
+          fi
+          DSH_BIN=/tmp/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js
+          test -f "$DSH_BIN"
+          node "$DSH_BIN" --version || true
+          echo "dsh_bin=$DSH_BIN" >> "$GITHUB_OUTPUT"
+
+      - name: Runtime smoke check
+        if: steps.install-dsh.outputs.dsh_bin != ''
+        id: smoke
+        continue-on-error: true
+        env:
+          DSH_VERSION: ${{ steps.dsh.outputs.version }}
+          DSH_BIN: ${{ steps.install-dsh.outputs.dsh_bin }}
+        run: |
+          set -euo pipefail
+          node - <<'NODE' > /tmp/smoke.json
+          const { evaluateCompatibility } = await import('./scripts/compat-check.mjs')
+          process.stdout.write(JSON.stringify(evaluateCompatibility({ pluginDir: process.cwd(), dshVersion: process.env.DSH_VERSION, dshBin: process.env.DSH_BIN })))
+          NODE
+          cat /tmp/smoke.json
+          node -e "const c=require('/tmp/smoke.json'); console.log('ok='+c.ok); console.log('smoke_ok='+(c.smoke?.ok===true)); console.log('range='+c.range)" >> "$GITHUB_OUTPUT"
+
+      - name: Cloud compatibility agent (repair + bump)
+        if: steps.check.outputs.ok != 'true' || steps.smoke.outputs.smoke_ok == 'false'
+        id: agent
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          AGENT_RESULT_PATH: /tmp/agent-result.json
+          DSH_VERSION: ${{ steps.dsh.outputs.version }}
+          DSH_BIN: ${{ steps.install-dsh.outputs.dsh_bin }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          RESULT_PATH: /tmp/agent-result.json
+          NOTES_PATH: /tmp/release-notes.md
+        run: |
+          set -euo pipefail
+          ARGS=(--dsh-version "$DSH_VERSION" --notes "$NOTES_PATH")
+          if [ -n "${DSH_BIN:-}" ]; then ARGS+=(--dsh-bin "$DSH_BIN"); fi
+          if [ "${DRY_RUN:-false}" = "true" ]; then ARGS+=(--dry-run); fi
+          set +e
+          node scripts/compat-agent.mjs "${ARGS[@]}" | tee /tmp/agent.log
+          AGENT_RC=${PIPESTATUS[0]}
+          set -e
+          if [ -f "$RESULT_PATH" ]; then
+            node -e "const r=require(process.env.RESULT_PATH); console.log('status='+r.status); console.log('new_version='+(r.newVersion||'')); console.log('old_version='+(r.oldVersion||'')); console.log('ai_summary='+((r.aiSummary||'').replace(/\n+/g,' ').slice(0,900))); console.log('ai_used='+(r.attempts>0)); console.log('model='+(r.modelUsed||''))" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=failed" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$AGENT_RC"
+
+      - name: Verify static checks
+        if: always()
+        run: |
+          set -euo pipefail
+          node --check index.js
+          node --check client.js
+          node --check lib.js
+          node --check scripts/compat-check.mjs
+          node --check scripts/compat-agent.mjs
+          node --check scripts/latest-dsh.mjs
+          bash -n apply-update.sh
+          node -e "for (const f of ['package.json','locale/zh.json','locale/en.json']) JSON.parse(require('fs').readFileSync(f,'utf8')); console.log('static checks ok')"
+
+      - name: Commit, tag and create Release
+        if: steps.agent.outputs.status == 'updated' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW_VERSION: ${{ steps.agent.outputs.new_version }}
+          OLD_VERSION: ${{ steps.agent.outputs.old_version }}
+          DSH_VERSION: ${{ steps.dsh.outputs.version }}
+          AI_USED: ${{ steps.agent.outputs.ai_used }}
+          NOTES_PATH: /tmp/release-notes.md
+        run: |
+          set -euo pipefail
+          test -n "$NEW_VERSION"
+          git config user.name 'dsh-compat-agent'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes staged"
+            exit 0
+          fi
+          MESSAGE="chore: support DSH ${DSH_VERSION} in plugin v${NEW_VERSION}"
+          if [ "${AI_USED:-false}" = "true" ]; then MESSAGE="fix: repair plugin for DSH ${DSH_VERSION} and release v${NEW_VERSION}"; fi
+          git commit -m "$MESSAGE" -m "Validated against DSH ${DSH_VERSION}. Automated compatibility update."
+          git push origin HEAD:main
+          if git ls-remote --exit-code --tags origin "v${NEW_VERSION}" >/dev/null 2>&1; then
+            echo "tag v${NEW_VERSION} already exists on remote; skipping release"
+            exit 0
+          fi
+          git tag -a "v${NEW_VERSION}" -m "DSH Intel Mac updater v${NEW_VERSION}"
+          git push origin "v${NEW_VERSION}"
+          if ! gh release view "v${NEW_VERSION}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "v${NEW_VERSION}" --repo "$GITHUB_REPOSITORY" --title "v${NEW_VERSION}" --notes-file "$NOTES_PATH"
+          fi
+          gh release view "v${NEW_VERSION}" --repo "$GITHUB_REPOSITORY" --json url --jq .url
+
+      - name: Report result
+        if: always()
+        run: |
+          {
+            echo "## DSH compatibility"
+            echo "- DSH version: ${{ steps.dsh.outputs.version }}"
+            echo "- Static range check: ${{ steps.check.outputs.range }} (${{ steps.check.outputs.ok }})"
+            echo "- Runtime smoke ok: ${{ steps.smoke.outputs.smoke_ok }}"
+            echo "- Agent status: ${{ steps.agent.outputs.status }}"
+            echo "- Plugin version: ${{ steps.agent.outputs.old_version }} -> ${{ steps.agent.outputs.new_version }}"
+            echo "- Model: ${{ steps.agent.outputs.model }}"
+            echo "- AI summary: ${{ steps.agent.outputs.ai_summary }}"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -27,6 +27,23 @@ While enabled, this plugin checks GitHub Releases in `zzyyhshs/deepseek-harness`
 
 如果更新已经替换磁盘上的应用、但当前运行的仍是旧进程，页面会显示待重启状态。完整退出并重新打开 DSH 即可完成切换。**不要**在没有退出旧进程时再次点击更新。
 
+## DSH 兼容性自动化（GitHub Actions 云代理）
+
+仓库包含一个定时运行的兼容性工作流 `.github/workflows/dsh-compat.yml`，用 GitHub 云端 Actions 托管插件的 DSH 版本适配任务：
+
+- 每小时检查 `zzyyhshs/deepseek-harness` 的最新 Intel Mac Release（也可通过 Actions 手动 `workflow_dispatch` 指定 DSH 版本，或由上游通过 `repository_dispatch` 类型 `dsh-release` 触发）。
+- 解析该 Release 的 `source.json` 版本，先按 `engines.dsh` 判断范围是否支持；再安装对应版本的 `@deepseek-ai/dsh` CLI，用真实 DSH 运行时执行 `dsh --profile compat --dump-config-schema` 冒烟检查，确认插件模块可加载且 `Config` schema 正常。
+- 如果范围不支持，自动把 `engines.dsh` 扩展为覆盖新的次版本（例如 `>=0.4.0-rc.2 <0.6.0-0`）。
+- 如果真实运行时冒烟失败，调用 GitHub Models（使用工作流自带的 `GITHUB_TOKEN` 和 `models: read` 权限，无需额外密钥）生成完整文件修复，写入后重新执行静态校验（`node --check`、JSON 校验、中英文文案 key 一致性、`bash -n`）和真实运行时冒烟，最多尝试 2 次；失败时回滚所有改动。
+- 成功后自动增加插件版本号、更新 `index.js` 的 `USER_AGENT`、提交并推送 `main`、打 `v<version>` 标签并创建 GitHub Release，插件用户即可通过“检查插件更新/更新插件”或开启“自动更新插件”获得新版本。
+- 工作流只需要仓库默认的 `GITHUB_TOKEN`，不需要配置任何 secret。可通过手动运行并选择 `dry_run: true` 先只检查不改仓库。
+
+相关脚本：
+
+- `scripts/latest-dsh.mjs`：读取 DSH 仓库最新 Intel Mac Release 的 `source.json` 版本。
+- `scripts/compat-check.mjs`：SemVer 范围判断与真实 DSH `--dump-config-schema` 冒烟检查。
+- `scripts/compat-agent.mjs`：兼容性判定、范围扩展、GitHub Models 修复、静态校验、回滚与发布说明生成。
+
 ## 配置
 
 插件自更新相关配置：`pluginRepository`（默认 `zzyyhshs/dsh-intel-updater`）、`pluginAutoUpdate`（默认 `false`，可在插件详情页“设置”中即时切换）。`useAlpha`（“使用 Alpha 版本”）默认 `false`，控制 DSH 应用的预发布版本。配置来自 profile 的插件行；本机通过 Plugins 页面安装的插件配置位于：
