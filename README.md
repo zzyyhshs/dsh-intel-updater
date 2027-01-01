@@ -37,6 +37,7 @@ While enabled, this plugin checks GitHub Releases in `zzyyhshs/deepseek-harness`
 - 如果真实运行时冒烟失败，调用 GitHub Models（使用工作流自带的 `GITHUB_TOKEN` 和 `models: read` 权限，无需额外密钥）生成完整文件修复，写入后重新执行静态校验（`node --check`、JSON 校验、中英文文案 key 一致性、`bash -n`）和真实运行时冒烟，最多尝试 2 次；失败时回滚所有改动。
 - 成功后自动增加插件版本号、更新 `index.js` 的 `USER_AGENT`、提交并推送 `main`、打 `v<version>` 标签并创建 GitHub Release，插件用户即可通过“检查插件更新/更新插件”或开启“自动更新插件”获得新版本。
 - 工作流只需要仓库默认的 `GITHUB_TOKEN`，不需要配置任何 secret。可通过手动运行并选择 `dry_run: true` 先只检查不改仓库。
+- 也可以即时触发：在 DSH 发布仓库（`zzyyhshs/deepseek-harness`）的工作流里可选配置 `COMPAT_DISPATCH_TOKEN`（能向本仓库发送 `repository_dispatch` 的 token）；配置后每次发布 Intel Mac Release 会立即触发本工作流，未配置时仍由每小时定时检查发现新版本。
 
 相关脚本：
 
