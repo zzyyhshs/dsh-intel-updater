@@ -44,6 +44,11 @@ export function computeWidenedRange(currentRange, targetVersion) {
   }
   if (lower === null || parseVersion(lower) === null) lower = targetVersion
   if (compareVersions(lower, targetVersion) > 0) lower = targetVersion
+  if (target.prerelease.length > 0) {
+    // Verified only against this prerelease: allow earlier versions plus this exact
+    // prerelease line, but not the next stable release or a higher minor.
+    return `>=${lower} <=${targetVersion}`
+  }
   const upper = target.major === 0 ? `0.${target.minor + 1}.0-0` : `${target.major + 1}.0.0-0`
   return `>=${lower} <${upper}`
 }
@@ -52,6 +57,9 @@ export function computeNextVersion(currentVersion, targetDshVersion) {
   const current = parseVersion(currentVersion)
   const target = parseVersion(targetDshVersion)
   if (current === null || target === null) throw new Error(`Invalid version: ${currentVersion} / ${targetDshVersion}`)
+  // A prerelease DSH target only proves compatibility with that exact prerelease line,
+  // so never jump the plugin's minor/major to mirror an unverified stable train.
+  if (target.prerelease.length > 0) return `${current.major}.${current.minor}.${current.patch + 1}`
   if (target.major > current.major) return `${target.major}.0.0`
   if (target.major === current.major && target.minor > current.minor) return `${current.major}.${target.minor}.0`
   return `${current.major}.${current.minor}.${current.patch + 1}`

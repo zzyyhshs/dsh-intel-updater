@@ -82,22 +82,25 @@ export function satisfiesRange(version, range) {
   if (parseVersion(version) === null || typeof range !== 'string') return false
   const text = range.trim()
   if (text === '') return false
-  try {
-    if (text.startsWith('^')) {
-      const base = parseVersion(text.slice(1))
-      if (base === null) return false
-      if (compareVersions(version, text.slice(1)) < 0) return false
-      const target = parseVersion(version)
-      if (base.major > 0) return target.major === base.major
-      if (base.minor > 0) return target.major === base.major && target.minor === base.minor
-      return target.major === base.major && target.minor === base.minor && target.patch === base.patch
+  return text.split('||').some((alternative) => {
+    const clause = alternative.trim()
+    if (clause === '') return false
+    try {
+      if (clause.startsWith('^')) {
+        const base = parseVersion(clause.slice(1))
+        if (base === null) return false
+        if (compareVersions(version, clause.slice(1)) < 0) return false
+        const target = parseVersion(version)
+        if (base.major > 0) return target.major === base.major
+        if (base.minor > 0) return target.major === base.major && target.minor === base.minor
+        return target.major === base.major && target.minor === base.minor && target.patch === base.patch
+      }
+      const parts = clause.split(/\s+/).filter(Boolean)
+      return parts.every((part) => matchComparator(version, part))
+    } catch {
+      return false
     }
-    const parts = text.split(/\s+/).filter(Boolean)
-    if (parts.length > 1) return parts.every((part) => matchComparator(version, part))
-    return matchComparator(version, text)
-  } catch {
-    return false
-  }
+  })
 }
 
 /**

@@ -27,6 +27,13 @@ While enabled, this plugin checks GitHub Releases in `zzyyhshs/deepseek-harness`
 
 如果更新已经替换磁盘上的应用、但当前运行的仍是旧进程，页面会显示待重启状态。完整退出并重新打开 DSH 即可完成切换。**不要**在没有退出旧进程时再次点击更新。
 
+## 自更新安全策略（向下兼容）
+
+- 插件自更新只接受 **稳定版** 插件 Release（跳过 draft、GitHub prerelease 和带预发布后缀的版本号；`lib.js` 的 `pluginReleaseCandidate`）。
+- 替换文件前会校验新包的 `engines.dsh` 是否满足 **当前运行中的 DSH 版本**（`lib.js` 的 `satisfiesRange`）；不满足则拒绝安装并保留旧版本，不会把不兼容的插件覆盖到旧 DSH 上。
+- 重载插件后如果发现行被禁用或激活失败，会自动从本次更新创建的备份恢复旧插件文件并重新加载旧版本；恢复失败也会记录状态并保留备份。
+- 云端兼容代理对预发布目标采取保守策略：只用精确的 `>=旧下界 <=目标预发布版本` 限定范围，不再把上界扩到下一个次版本；且为预发布目标生成的插件版本号只升 patch（未验证的正式版不会发布成高次版本号）。定时轮询默认只选择非 prerelease 标记的 DSH Release。
+
 ## DSH 兼容性自动化（GitHub Actions 云代理）
 
 仓库包含一个定时运行的兼容性工作流 `.github/workflows/dsh-compat.yml`，用 GitHub 云端 Actions 托管插件的 DSH 版本适配任务：

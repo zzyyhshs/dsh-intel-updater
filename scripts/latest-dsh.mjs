@@ -54,13 +54,14 @@ async function githubAssetJson(url, token, fetchImpl = fetch) {
   return response.json()
 }
 
-export async function resolveLatestDsh({ repository = 'zzyyhshs/deepseek-harness', token = process.env.DSH_RELEASE_TOKEN || '', fetchImpl = fetch, releaseApiBase } = {}) {
+export async function resolveLatestDsh({ repository = 'zzyyhshs/deepseek-harness', token = process.env.DSH_RELEASE_TOKEN || '', fetchImpl = fetch, releaseApiBase, includePrerelease = process.env.DSH_INCLUDE_PRERELEASE === '1' } = {}) {
   const base = releaseApiBase || `https://api.github.com/repos/${repository}`
   const releases = await githubJson(`${base}/releases?per_page=10`, token, fetchImpl)
   if (!Array.isArray(releases)) throw new Error('GitHub release response is not a list')
   const candidates = []
   for (const release of releases) {
     if (release === null || typeof release !== 'object' || release.draft === true) continue
+    if (!includePrerelease && release.prerelease === true) continue
     const tag = typeof release.tag_name === 'string' ? release.tag_name : ''
     if (!/^intel-/.test(tag)) continue
     const sourceAsset = Array.isArray(release.assets)

@@ -16,7 +16,7 @@ import { Readable } from 'node:stream'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { candidateFromRelease, compareVersions, isNewerVersion, isPrereleaseVersion, latestPluginRelease, parseChecksums, sourceForIntelDmg } from './lib.js'
+import { candidateFromRelease, compareVersions, isNewerVersion, isPrereleaseVersion, latestPluginRelease, parseChecksums, satisfiesRange, sourceForIntelDmg } from './lib.js'
 
 export const name = 'dsh-intel-updater'
 export const inject = ['tools']
@@ -499,7 +499,37 @@ class IntelUpdater {
       }
     }
     await stat(join(dir, 'apply-update.sh'))
+    const range = manifest?.engines?.dsh
+    if (typeof range !== 'string' || range.trim() === '') {
+      throw new Error('Downloaded plugin declares no engines.dsh compatibility range')
+    }
+    let runtimeVersion = null
+    try {
+      runtimeVersion = await this.getCurrentVersion()
+    } catch {
+      runtimeVersion = null
+    }
+    if (runtimeVersion !== null && !satisfiesRange(runtimeVersion, range)) {
+      throw new Error(`Downloaded plugin requires DSH ${range}, but this runtime is ${runtimeVersion}; refusing an incompatible self-update`)
+    }
     return manifest
+  }
+
+  /** Restore the plugin files from a self-update backup, preserving .git and node_modules. */
+  async restorePluginBackup(backupDir) {
+    const preserve = new Set(['.git', 'node_modules', '.DS_Store', '.plugin-update-target'])
+    const current = await readdir(PLUGIN_DIR, { withFileTypes: true })
+    for (const entry of current) {
+      if (preserve.has(entry.name)) continue
+      await rm(join(PLUGIN_DIR, entry.name), { recursive: true, force: true })
+    }
+    const backupEntries = await readdir(backupDir, { withFileTypes: true })
+    for (const entry of backupEntries) {
+      if (preserve.has(entry.name)) continue
+      await cp(join(backupDir, entry.name), join(PLUGIN_DIR, entry.name), { recursive: true, force: true })
+    }
+    await chmod(join(PLUGIN_DIR, 'apply-update.sh'), 0o755).catch(() => {})
+    return true
   }
 
   /** Install an already extracted and validated plugin copy over PLUGIN_DIR, preserving .git. */
@@ -551,8 +581,8 @@ class IntelUpdater {
       throw new Error('The DSH plugin manager is unavailable; restart DSH to load the updated plugin')
     }
     const entryId = 'include:dsh-intel-updater'
-    const entries = await manager.listPlugins()
-    const row = Array.isArray(entries) ? entries.find((item) => item?.entryId === entryId) : undefined
+    const before = await manager.listPlugins()
+    const row = Array.isArray(before) ? before.find((item) => item?.entryId === entryId) : undefined
     if (row === undefined) {
       throw new Error('The updater plugin row was not found in the current profile; restart DSH to load the updated plugin')
     }
@@ -564,10 +594,21 @@ class IntelUpdater {
       const detail = result.error?.message ?? result.restartReason ?? 'reload did not apply'
       throw new Error(`The updater plugin files were installed, but reloading needs a DSH restart: ${detail}`)
     }
+    // Confirm the row is enabled and did not land in a failed fiber after reload.
+    const after = await manager.listPlugins().catch(() => null)
+    if (Array.isArray(after)) {
+      const current = after.find((item) => item?.entryId === entryId)
+      if (current !== undefined) {
+        if (current.enabled === false) throw new Error('The updater plugin row was disabled during reload')
+        if (typeof current.fiberPhase === 'string' && (current.fiberPhase === 'failed' || current.fiberPhase === 'error')) {
+          throw new Error(`The updater plugin failed to activate after reload (phase ${current.fiberPhase})`)
+        }
+      }
+    }
     return true
   }
 
-  scheduleSelfReload(previousVersion, newVersion) {
+  scheduleSelfReload(previousVersion, newVersion, backupDir) {
     const delay = Number.isFinite(this.selfReloadDelayMs) ? Math.max(0, this.selfReloadDelayMs) : 250
     const timer = setTimeout(() => {
       void this.reloadSelf().then(async () => {
@@ -578,10 +619,24 @@ class IntelUpdater {
           await this.writeState(state, true).catch(() => {})
         }
       }).catch(async (error) => {
-        await this.log(`plugin ${newVersion} reload failed: ${errorText(error)}`)
+        await this.log(`plugin ${newVersion} reload failed: ${errorText(error)}; attempting rollback to ${previousVersion}`)
+        let rollback = null
+        if (typeof backupDir === 'string' && backupDir !== '') {
+          try {
+            await this.restorePluginBackup(backupDir)
+            await this.reloadSelf()
+            rollback = true
+            await this.log(`rolled back plugin files to ${previousVersion} after reload failure`)
+          } catch (rollbackError) {
+            rollback = false
+            await this.log(`plugin rollback failed: ${errorText(rollbackError)}`)
+          }
+        }
         const state = await this.readState().catch(() => null)
         if (state !== null) {
-          state.pluginLastUpdateResult = `installed ${newVersion}; reload required: ${errorText(error)}`
+          state.pluginLastUpdateResult = rollback === true
+            ? `install of ${newVersion} failed to reload; rolled back to ${previousVersion}`
+            : `installed ${newVersion}; reload required: ${errorText(error)}`
           await this.writeState(state, true).catch(() => {})
         }
       })
@@ -742,7 +797,7 @@ class IntelUpdater {
         state.pluginLastCheckError = null
         await this.writeState(state, true)
         await this.log(`plugin updated ${currentVersion} -> ${candidate.version}; backup at ${backupDir}`)
-        this.scheduleSelfReload(currentVersion, candidate.version)
+        this.scheduleSelfReload(currentVersion, candidate.version, backupDir)
         return `Plugin files updated from ${currentVersion} to ${candidate.version}. Reloading the plugin now.`
       } finally {
         await rm(stagedDir, { recursive: true, force: true }).catch(() => {})

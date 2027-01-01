@@ -77,6 +77,59 @@ export function isPrereleaseVersion(value) {
   return parsed !== null && parsed.prerelease.length > 0
 }
 
+function satisfiesComparator(version, comparator) {
+  const match = /^(>=|>|<=|<|=)?\s*(.+)$/.exec(comparator)
+  if (match === null) return false
+  const operator = match[1] ?? '='
+  const other = match[2].trim()
+  if (parseVersion(other) === null) return false
+  const comparison = compareVersions(version, other)
+  switch (operator) {
+    case '>=': return comparison >= 0
+    case '>': return comparison > 0
+    case '<=': return comparison <= 0
+    case '<': return comparison < 0
+    case '=': return comparison === 0
+    default: return false
+  }
+}
+
+/**
+ * Check whether a DSH runtime version satisfies a plugin `engines.dsh` range.
+ * Supports caret ranges, whitespace-joined comparators, exact versions and
+ * `||` alternatives. Prereleases participate in ordering, matching DSH's
+ * `semver.satisfies(..., { includePrerelease: true })`.
+ * @param {unknown} version DSH runtime version
+ * @param {unknown} range engine range from package.json
+ * @returns {boolean}
+ */
+export function satisfiesRange(version, range) {
+  if (typeof version !== 'string' || typeof range !== 'string') return false
+  if (parseVersion(version) === null) return false
+  const text = range.trim()
+  if (text === '') return false
+  return text.split('||').some((alternative) => {
+    const clause = alternative.trim()
+    if (clause === '') return false
+    try {
+      if (clause.startsWith('^')) {
+        const baseText = clause.slice(1)
+        const base = parseVersion(baseText)
+        if (base === null) return false
+        if (compareVersions(version, baseText) < 0) return false
+        const target = parseVersion(version)
+        if (base.major > 0) return target.major === base.major
+        if (base.minor > 0) return target.major === base.major && target.minor === base.minor
+        return target.major === base.major && target.minor === base.minor && target.patch === base.patch
+      }
+      const tokens = clause.split(/\s+/).filter(Boolean)
+      return tokens.every((token) => satisfiesComparator(version, token))
+    } catch {
+      return false
+    }
+  })
+}
+
 /**
  * Parse shasum/sha256sum output into a filename-to-hash map.
  * @param {unknown} text checksum file contents
