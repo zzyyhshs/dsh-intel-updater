@@ -65,6 +65,75 @@ export function computeNextVersion(currentVersion, targetDshVersion) {
   return `${current.major}.${current.minor}.${current.patch + 1}`
 }
 
+export const COMPATIBILITY_RECORD_FILE = 'dsh-compatibility.json'
+
+/** Read the persisted compatibility declaration, returning an empty record when absent or malformed. */
+export function readCompatibilityRecord(repoDir) {
+  const empty = { schemaVersion: 1, pluginVersion: null, enginesDsh: null, verifiedDshVersions: [] }
+  try {
+    const parsed = JSON.parse(readFileSync(join(repoDir, COMPATIBILITY_RECORD_FILE), 'utf8'))
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return empty
+    const entries = Array.isArray(parsed.verifiedDshVersions)
+      ? parsed.verifiedDshVersions.filter((entry) => entry !== null && typeof entry === 'object' && typeof entry.version === 'string' && parseVersion(entry.version) !== null)
+      : []
+    return {
+      schemaVersion: typeof parsed.schemaVersion === 'number' ? parsed.schemaVersion : 1,
+      pluginVersion: typeof parsed.pluginVersion === 'string' ? parsed.pluginVersion : null,
+      enginesDsh: typeof parsed.enginesDsh === 'string' ? parsed.enginesDsh : null,
+      verifiedDshVersions: entries,
+    }
+  } catch {
+    return empty
+  }
+}
+
+/**
+ * Persist that `dshVersion` was verified against the plugin's current files.
+ * Updates top-level pluginVersion/enginesDsh and appends or refreshes the
+ * matching verified version entry. Returns whether the file changed.
+ */
+export async function recordVerifiedDshVersion(repoDir, { dshVersion, dshCommit, verifiedAt = new Date().toISOString() }) {
+  const manifest = JSON.parse(readFileSync(join(repoDir, 'package.json'), 'utf8'))
+  const pluginVersion = typeof manifest.version === 'string' ? manifest.version : null
+  const enginesDsh = typeof manifest.engines?.dsh === 'string' ? manifest.engines.dsh : null
+  if (pluginVersion === null || enginesDsh === null) throw new Error('package.json version or engines.dsh is missing')
+  if (parseVersion(dshVersion) === null) throw new Error(`Invalid DSH version: ${dshVersion}`)
+  const record = readCompatibilityRecord(repoDir)
+  const next = {
+    schemaVersion: 1,
+    pluginVersion,
+    enginesDsh,
+    verifiedDshVersions: [...record.verifiedDshVersions],
+  }
+  const index = next.verifiedDshVersions.findIndex((entry) => entry.version === dshVersion && entry.pluginVersion === pluginVersion)
+  const commit = typeof dshCommit === 'string' && dshCommit !== '' ? dshCommit : null
+  if (index === -1) {
+    next.verifiedDshVersions.push({
+      version: dshVersion,
+      pluginVersion,
+      verifiedAt,
+      ...(commit === null ? {} : { dshCommit: commit }),
+    })
+  } else {
+    const existing = next.verifiedDshVersions[index]
+    const existingCommit = typeof existing.dshCommit === 'string' ? existing.dshCommit : null
+    if (commit !== null && commit !== existingCommit) {
+      next.verifiedDshVersions[index] = {
+        ...existing,
+        dshCommit: commit,
+        verifiedAt: existingCommit === null ? existing.verifiedAt ?? verifiedAt : verifiedAt,
+      }
+    }
+  }
+  next.verifiedDshVersions.sort((a, b) => compareVersions(b.version, a.version))
+  const text = `${JSON.stringify(next, null, 2)}\n`
+  let previous = null
+  try { previous = readFileSync(join(repoDir, COMPATIBILITY_RECORD_FILE), 'utf8') } catch { previous = null }
+  if (previous === text) return { changed: false, record: next }
+  await writeFile(join(repoDir, COMPATIBILITY_RECORD_FILE), text)
+  return { changed: true, record: next }
+}
+
 export function runStaticChecks(repoDir) {
   const errors = []
   const run = (command, args) => {
@@ -89,6 +158,18 @@ export function runStaticChecks(repoDir) {
     if (typeof packageJson.engines?.dsh !== 'string') errors.push('package.json engines.dsh is missing')
   } catch (error) {
     errors.push(`package.json check failed: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (existsSync(join(repoDir, COMPATIBILITY_RECORD_FILE))) {
+    try {
+      const record = JSON.parse(readFileSync(join(repoDir, COMPATIBILITY_RECORD_FILE), 'utf8'))
+      if (record === null || typeof record !== 'object' || Array.isArray(record)) errors.push('dsh-compatibility.json must be an object')
+      else if (!Array.isArray(record.verifiedDshVersions)) errors.push('dsh-compatibility.json verifiedDshVersions must be an array')
+      else if (record.verifiedDshVersions.some((entry) => entry === null || typeof entry !== 'object' || typeof entry.version !== 'string' || parseVersion(entry.version) === null)) {
+        errors.push('dsh-compatibility.json verifiedDshVersions entries need valid SemVer version')
+      }
+    } catch (error) {
+      errors.push(`dsh-compatibility.json is not valid JSON: ${error instanceof Error ? error.message : String(error)}`)
+    }
   }
   const source = readFileSync(join(repoDir, 'client.js'), 'utf8')
   const block = (name) => {
@@ -231,7 +312,25 @@ export async function runCompatAgent(options) {
 
   let compatibility = evaluateCompatibility({ pluginDir: repoDir, dshVersion, dshBin })
   log(`initial compatibility with DSH ${dshVersion}: ${compatibility.ok ? 'compatible' : 'incompatible'} (range ${compatibility.range})`)
-  if (compatibility.ok) return { status: 'compatible', dshVersion, compatibility }
+  if (compatibility.ok) {
+    // Only a real DSH runtime verification counts as a declared adapter version.
+    const verified = compatibility.smoke?.ok === true
+    let compatibilityRecord = { changed: false, record: readCompatibilityRecord(repoDir) }
+    if (verified) {
+      if (dryRun) {
+        const manifest = readManifest()
+        const exists = compatibilityRecord.record.verifiedDshVersions.some((entry) => entry.version === dshVersion && entry.pluginVersion === manifest.version)
+        compatibilityRecord = { changed: !exists, record: compatibilityRecord.record }
+      } else {
+        compatibilityRecord = await recordVerifiedDshVersion(repoDir, { dshVersion, dshCommit: options.dshCommit })
+      }
+    }
+    return {
+      status: 'compatible', dshVersion, compatibility,
+      compatibilityRecordChanged: compatibilityRecord.changed === true,
+      compatibilityRecord: compatibilityRecord.record,
+    }
+  }
 
   let rangeWidened = false
   if (!compatibility.rangeOk) {
@@ -319,12 +418,15 @@ export async function runCompatAgent(options) {
     await restore()
     return { status: 'failed', dshVersion, compatibility, attempts, aiSummary, modelUsed, postCheckErrors: checks }
   }
+  const compatibilityRecord = await recordVerifiedDshVersion(repoDir, { dshVersion, dshCommit: options.dshCommit })
   const notesPath = options.notesPath ?? join(tmpdir(), `dsh-compat-release-${newVersion}.md`)
   const notes = releaseNotes({ oldVersion, newVersion, dshVersion, range: manifest.engines?.dsh, aiSummary, modelUsed, attempts })
   await writeFile(notesPath, notes)
   return {
     status: 'updated', dshVersion, oldVersion, newVersion,
     aiSummary, modelUsed, attempts, compatibility, notesPath, rangeWidened,
+    compatibilityRecordChanged: compatibilityRecord.changed === true,
+    compatibilityRecord,
     changelog: aiSummary || 'Updated DSH compatibility range.',
   }
 }
@@ -366,11 +468,27 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     process.stderr.write('usage: node scripts/compat-agent.mjs --dsh-version <version> [--dsh-bin <path>] [--model <id>] [--notes <path>]\n')
     process.exit(2)
   }
+  if (args['record-only'] === true) {
+    const repoDir = typeof args.repo === 'string' && args.repo !== '' ? args.repo : process.cwd()
+    try {
+      const result = await recordVerifiedDshVersion(repoDir, {
+        dshVersion,
+        dshCommit: typeof args['dsh-commit'] === 'string' ? args['dsh-commit'] : undefined,
+      })
+      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
+      process.exitCode = 0
+    } catch (error) {
+      process.stderr.write(`${error instanceof Error ? error.stack ?? error.message : String(error)}\n`)
+      process.exitCode = 1
+    }
+    process.exit()
+  }
   const token = process.env.AI_API_KEY || process.env.OPENAI_API_KEY || process.env.MODELS_API_KEY || ''
   const resultPath = process.env.AGENT_RESULT_PATH || process.env.RESULT_PATH || ''
   const run = runCompatAgent({
     repoDir: typeof args.repo === 'string' && args.repo !== '' ? args.repo : process.cwd(),
     dshVersion,
+    dshCommit: typeof args['dsh-commit'] === 'string' ? args['dsh-commit'] : undefined,
     dshBin: typeof args['dsh-bin'] === 'string' ? args['dsh-bin'] : undefined,
     model: typeof args.model === 'string' ? args.model : undefined,
     dryRun: args['dry-run'] === true,

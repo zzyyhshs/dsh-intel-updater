@@ -53,6 +53,23 @@ While enabled, this plugin checks GitHub Releases in `zzyyhshs/deepseek-harness`
 - `scripts/compat-check.mjs`：SemVer 范围判断与真实 DSH `--dump-config-schema` 冒烟检查。
 - `scripts/compat-agent.mjs`：兼容性判定、范围扩展、OpenAI 兼容模型接口修复、静态校验、回滚与发布说明生成。
 
+## 已验证版本声明
+
+仓库根目录的 `dsh-compatibility.json` 声明插件已验证过的 DSH 版本，供用户和上游检查：
+
+```json
+{
+  "schemaVersion": 1,
+  "pluginVersion": "0.4.0",
+  "enginesDsh": "^0.4.0-rc.2",
+  "verifiedDshVersions": [
+    { "version": "0.4.1-alpha.2", "pluginVersion": "0.4.0", "verifiedAt": "...", "dshCommit": "..." }
+  ]
+}
+```
+
+GitHub Actions 工作流在真实 DSH 运行时冒烟检查通过后，会通过 `scripts/compat-agent.mjs --dsh-version <版本> --record-only` 写入或更新该记录；如果文件内容没有变化则不产生提交。发生不兼容修复/版本升级时，新插件版本也会把自己的版本和兼容范围写入该文件，并随新版本一起发布。
+
 ## 配置
 
 插件自更新相关配置：`pluginRepository`（默认 `zzyyhshs/dsh-intel-updater`）、`pluginAutoUpdate`（默认 `false`，可在插件详情页“设置”中即时切换）。`useAlpha`（“使用 Alpha 版本”）默认 `false`，控制 DSH 应用的预发布版本。配置来自 profile 的插件行；本机通过 Plugins 页面安装的插件配置位于：

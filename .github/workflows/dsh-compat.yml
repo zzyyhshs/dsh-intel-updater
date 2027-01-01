@@ -180,6 +180,18 @@ jobs:
           cat /tmp/smoke.json
           node -e "const c=require('/tmp/smoke.json'); console.log('ok='+c.ok); console.log('smoke_ok='+(c.smoke?.ok===true)); console.log('range='+c.range)" >> "$GITHUB_OUTPUT"
 
+      - name: Record verified DSH version
+        id: record
+        if: steps.check.outputs.ok == 'true' && steps.smoke.outputs.smoke_ok == 'true' && inputs.simulate_break != true && inputs.dry_run != true
+        env:
+          DSH_VERSION: ${{ steps.dsh.outputs.version }}
+          DSH_COMMIT: ${{ steps.dsh.outputs.commit }}
+        run: |
+          set -euo pipefail
+          node scripts/compat-agent.mjs --dsh-version "$DSH_VERSION" --dsh-commit "$DSH_COMMIT" --record-only > /tmp/record.json
+          cat /tmp/record.json
+          node -e "const r=require('/tmp/record.json'); console.log('changed='+(r.changed===true))" >> "$GITHUB_OUTPUT"
+
       - name: Cloud compatibility agent (repair + bump)
         if: steps.check.outputs.ok != 'true' || steps.smoke.outputs.smoke_ok == 'false'
         id: agent
@@ -191,6 +203,7 @@ jobs:
           AI_MODEL: ${{ vars.AI_MODEL || secrets.AI_MODEL }}
           AGENT_RESULT_PATH: /tmp/agent-result.json
           DSH_VERSION: ${{ steps.dsh.outputs.version }}
+          DSH_COMMIT: ${{ steps.dsh.outputs.commit }}
           DSH_BIN: ${{ steps.install-dsh.outputs.dsh_bin }}
           SIM_DIR: ${{ steps.simulate.outputs.sim_dir }}
           DRY_RUN: ${{ inputs.dry_run }}
@@ -199,6 +212,7 @@ jobs:
         run: |
           set -euo pipefail
           ARGS=(--dsh-version "$DSH_VERSION" --notes "$NOTES_PATH")
+          if [ -n "${DSH_COMMIT:-}" ]; then ARGS+=(--dsh-commit "$DSH_COMMIT"); fi
           if [ -n "${DSH_BIN:-}" ]; then ARGS+=(--dsh-bin "$DSH_BIN"); fi
           if [ -n "${SIM_DIR:-}" ]; then
             ARGS+=(--repo "$SIM_DIR" --dry-run)
@@ -226,6 +240,23 @@ jobs:
           node --check scripts/latest-dsh.mjs
           bash -n apply-update.sh
           node -e "for (const f of ['package.json','locale/zh.json','locale/en.json']) JSON.parse(require('fs').readFileSync(f,'utf8')); console.log('static checks ok')"
+
+      - name: Commit verified version record
+        if: steps.record.outputs.changed == 'true' && inputs.dry_run != true && inputs.simulate_break != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DSH_VERSION: ${{ steps.dsh.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name 'dsh-compat-agent'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add dsh-compatibility.json
+          if git diff --cached --quiet; then
+            echo "No record changes staged"
+            exit 0
+          fi
+          git commit -m "chore: record verified DSH ${DSH_VERSION} compatibility" -m "Compatibility smoke check passed against DSH ${DSH_VERSION}."
+          git push origin HEAD:main
 
       - name: Commit, tag and create Release
         if: steps.agent.outputs.status == 'updated' && inputs.dry_run != true && inputs.simulate_break != true
@@ -273,6 +304,7 @@ jobs:
           R_NEW_VERSION: ${{ steps.agent.outputs.new_version }}
           R_MODEL: ${{ steps.agent.outputs.model }}
           R_AI_SUMMARY: ${{ steps.agent.outputs.ai_summary }}
+          R_RECORD_CHANGED: ${{ steps.record.outputs.changed }}
         shell: bash
         run: |
           {
@@ -284,4 +316,5 @@ jobs:
             printf -- '- Plugin version: %s -> %s\n' "$R_OLD_VERSION" "$R_NEW_VERSION"
             printf -- '- Model: %s\n' "$R_MODEL"
             printf -- '- AI summary: %s\n' "$R_AI_SUMMARY"
+            printf -- '- Compatibility record changed: %s\n' "$R_RECORD_CHANGED"
           } >> "$GITHUB_STEP_SUMMARY"

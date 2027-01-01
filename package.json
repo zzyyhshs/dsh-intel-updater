@@ -20,7 +20,8 @@
     "locale/*.json",
     "icon.svg",
     "README.md",
-    "scripts"
+    "scripts",
+    "dsh-compatibility.json"
   ],
   "engines": {
     "dsh": "^0.4.0-rc.2"
