@@ -361,7 +361,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   const token = process.env.AI_API_KEY || process.env.OPENAI_API_KEY || process.env.MODELS_API_KEY || ''
   const resultPath = process.env.AGENT_RESULT_PATH || process.env.RESULT_PATH || ''
   const run = runCompatAgent({
-    repoDir: process.cwd(),
+    repoDir: typeof args.repo === 'string' && args.repo !== '' ? args.repo : process.cwd(),
     dshVersion,
     dshBin: typeof args['dsh-bin'] === 'string' ? args['dsh-bin'] : undefined,
     model: typeof args.model === 'string' ? args.model : undefined,

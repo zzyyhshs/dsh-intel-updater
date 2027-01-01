@@ -29,6 +29,11 @@ on:
         required: false
         default: false
         type: boolean
+      simulate_break:
+        description: 'Test only: inject a synthetic runtime error into a temp plugin copy and let the AI repair flow run (never commits)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -66,6 +71,18 @@ jobs:
           set -euo pipefail
           node scripts/probe-ai.mjs
 
+      - name: Prepare simulation copy
+        if: inputs.simulate_break == true
+        id: simulate
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/plugin-sim
+          mkdir -p /tmp/plugin-sim
+          rsync -a --exclude '.git' --exclude 'node_modules' ./ /tmp/plugin-sim/
+          node -e "const fs=require('fs'); const p='/tmp/plugin-sim/index.js'; fs.appendFileSync(p, '\n// SIMULATED BREAK FOR WORKFLOW TESTING\nexport const __simulated_compat_break__ = (() => { throw new Error(\'simulated-compat-break: plugin export mismatch\') })()\n')"
+          node --check /tmp/plugin-sim/index.js
+          echo "sim_dir=/tmp/plugin-sim" >> "$GITHUB_OUTPUT"
+
       - name: Resolve target DSH version
         id: dsh
         env:
@@ -86,11 +103,12 @@ jobs:
         id: check
         env:
           DSH_VERSION: ${{ steps.dsh.outputs.version }}
+          PLUGIN_DIR: ${{ steps.simulate.outputs.sim_dir || '.' }}
         run: |
           set -euo pipefail
           node - <<'NODE' > /tmp/check.json
           const { evaluateCompatibility } = await import('./scripts/compat-check.mjs')
-          process.stdout.write(JSON.stringify(evaluateCompatibility({ pluginDir: process.cwd(), dshVersion: process.env.DSH_VERSION })))
+          process.stdout.write(JSON.stringify(evaluateCompatibility({ pluginDir: process.env.PLUGIN_DIR || process.cwd(), dshVersion: process.env.DSH_VERSION })))
           NODE
           cat /tmp/check.json
           node -e "const c=require('/tmp/check.json'); console.log('ok='+c.ok); console.log('range_ok='+c.rangeOk); console.log('range='+c.range)" >> "$GITHUB_OUTPUT"
@@ -152,11 +170,12 @@ jobs:
         env:
           DSH_VERSION: ${{ steps.dsh.outputs.version }}
           DSH_BIN: ${{ steps.install-dsh.outputs.dsh_bin }}
+          PLUGIN_DIR: ${{ steps.simulate.outputs.sim_dir || '.' }}
         run: |
           set -euo pipefail
           node - <<'NODE' > /tmp/smoke.json
           const { evaluateCompatibility } = await import('./scripts/compat-check.mjs')
-          process.stdout.write(JSON.stringify(evaluateCompatibility({ pluginDir: process.cwd(), dshVersion: process.env.DSH_VERSION, dshBin: process.env.DSH_BIN })))
+          process.stdout.write(JSON.stringify(evaluateCompatibility({ pluginDir: process.env.PLUGIN_DIR || process.cwd(), dshVersion: process.env.DSH_VERSION, dshBin: process.env.DSH_BIN })))
           NODE
           cat /tmp/smoke.json
           node -e "const c=require('/tmp/smoke.json'); console.log('ok='+c.ok); console.log('smoke_ok='+(c.smoke?.ok===true)); console.log('range='+c.range)" >> "$GITHUB_OUTPUT"
@@ -173,6 +192,7 @@ jobs:
           AGENT_RESULT_PATH: /tmp/agent-result.json
           DSH_VERSION: ${{ steps.dsh.outputs.version }}
           DSH_BIN: ${{ steps.install-dsh.outputs.dsh_bin }}
+          SIM_DIR: ${{ steps.simulate.outputs.sim_dir }}
           DRY_RUN: ${{ inputs.dry_run }}
           RESULT_PATH: /tmp/agent-result.json
           NOTES_PATH: /tmp/release-notes.md
@@ -180,7 +200,9 @@ jobs:
           set -euo pipefail
           ARGS=(--dsh-version "$DSH_VERSION" --notes "$NOTES_PATH")
           if [ -n "${DSH_BIN:-}" ]; then ARGS+=(--dsh-bin "$DSH_BIN"); fi
-          if [ "${DRY_RUN:-false}" = "true" ]; then ARGS+=(--dry-run); fi
+          if [ -n "${SIM_DIR:-}" ]; then
+            ARGS+=(--repo "$SIM_DIR" --dry-run)
+          elif [ "${DRY_RUN:-false}" = "true" ]; then ARGS+=(--dry-run); fi
           set +e
           node scripts/compat-agent.mjs "${ARGS[@]}" | tee /tmp/agent.log
           AGENT_RC=${PIPESTATUS[0]}
@@ -206,7 +228,7 @@ jobs:
           node -e "for (const f of ['package.json','locale/zh.json','locale/en.json']) JSON.parse(require('fs').readFileSync(f,'utf8')); console.log('static checks ok')"
 
       - name: Commit, tag and create Release
-        if: steps.agent.outputs.status == 'updated' && inputs.dry_run != true
+        if: steps.agent.outputs.status == 'updated' && inputs.dry_run != true && inputs.simulate_break != true
         env:
           GH_TOKEN: ${{ github.token }}
           NEW_VERSION: ${{ steps.agent.outputs.new_version }}
