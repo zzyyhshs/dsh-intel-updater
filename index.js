@@ -1509,9 +1509,9 @@ class IntelUpdater {
     if (status.helperRunning) {
       lines.push(`Update installation: requested for ${status.stagedVersion ?? 'the downloaded update'}; helper pid ${status.helperPid} is installing it${status.relaunchAfterInstall ? ' and will reopen DSH' : ''}.`)
     } else if (status.preparingUpdate) {
-      lines.push(`Update preparation: ${status.stagedVersion} is downloaded; the replacement is being prepared${status.preparePid === null ? '' : ` (helper pid ${status.preparePid})`}. The Update button will appear when it is ready.`)
+      lines.push(`Update preparation: ${status.stagedVersion} is downloaded; the replacement is being prepared${status.preparePid === null ? '' : ` (helper pid ${status.preparePid})`}. The update entry will appear in the sidebar when it is ready.`)
     } else if (status.updateReady) {
-      lines.push(`Update ready: ${status.stagedVersion} is prepared; click Update in the DSH sidebar to ${status.relaunchAfterInstall ? 'quit and restart DSH immediately' : 'start installation'}.`)
+      lines.push(`Update ready: ${status.stagedVersion} is prepared; click the update entry in the DSH sidebar to ${status.relaunchAfterInstall ? 'quit and restart DSH immediately' : 'start installation'}.`)
     }
     lines.push(
       `Source repository: ${status.repository}`,
@@ -1524,7 +1524,7 @@ class IntelUpdater {
     if (status.stagedVersion === null && status.pendingRestartVersion === null && !status.helperRunning) {
       lines.push('Staged update: none')
     } else if (status.preparingUpdate) {
-      lines.push(`Staged update: ${status.stagedVersion} is preparing; the Update button will appear when the replacement is ready.`)
+      lines.push(`Staged update: ${status.stagedVersion} is preparing; the sidebar update entry will appear when the replacement is ready.`)
     }
     if (status.cancelledVersion !== null) {
       lines.push(`Cancelled version: ${status.cancelledVersion} (automatic retry skipped; intel_updater_check retries it)`)
@@ -1580,7 +1580,7 @@ class IntelUpdater {
           state.latestDmgName = skipped.dmg.name
           await this.writeState(state)
           await this.log(`check finished: no stable release; skipped prerelease ${skipped.version} because alpha versions are disabled`)
-          return `No stable release was found in ${this.settings.repository}; skipped prerelease ${skipped.version} because alpha versions are disabled. Enable "Use Alpha versions" in Settings > DSH updates or set useAlpha: true to include prereleases. Installed on disk: ${installedVersion}.`
+          return `No stable release was found in ${this.settings.repository}; skipped prerelease ${skipped.version} because alpha versions are disabled. Enable "Use Alpha versions" in Settings > General > Version and updates or set useAlpha: true to include prereleases. Installed on disk: ${installedVersion}.`
         }
         state.lastCheckResult = 'no-release'
         state.lastCheckError = null
@@ -1628,8 +1628,8 @@ class IntelUpdater {
         const preparedNow = await this.isPreparedApp(source.version)
         await this.log(`check finished: ${source.version} already downloaded; ${preparedNow ? 'prepared' : 'preparing the replacement'}`)
         return preparedNow
-          ? `Update ${source.version} is already downloaded and prepared. Click Update in the DSH sidebar to quit and restart DSH immediately. Installed on disk is still ${installedVersion}.`
-          : `Update ${source.version} is already downloaded; preparing the replacement in the background. The Update button will appear when it is ready. Installed on disk is still ${installedVersion}.`
+          ? `Update ${source.version} is already downloaded and prepared. Click the update entry in the DSH sidebar to quit and restart DSH immediately. Installed on disk is still ${installedVersion}.`
+          : `Update ${source.version} is already downloaded; preparing the replacement in the background. The update entry will appear in the sidebar when it is ready. Installed on disk is still ${installedVersion}.`
       }
 
       const checksums = parseChecksums(await this.fetchText(candidate.sums.browser_download_url))
@@ -1698,7 +1698,7 @@ class IntelUpdater {
       await this.log(`downloaded and verified ${source.version} (${candidate.tag}) at ${destination}`)
 
       await this.log(`check finished: ${source.version} downloaded; preparing the replacement in the background`)
-      return `Update ${source.version} (${candidate.tag}, commit ${source.commit.slice(0, 12)}) downloaded and verified. Preparing the replacement in the background; the Update button will appear when it is ready. Installed on disk is still ${installedVersion}.`
+      return `Update ${source.version} (${candidate.tag}, commit ${source.commit.slice(0, 12)}) downloaded and verified. Preparing the replacement in the background; the sidebar update entry will appear when it is ready. Installed on disk is still ${installedVersion}.`
     } catch (error) {
       state.lastCheckResult = 'error'
       state.lastCheckError = errorText(error)
@@ -1771,7 +1771,7 @@ class IntelUpdater {
     if (state.preparePid !== null) {
       if (isHelperAlive(Number(state.preparePid))) {
         await this.writeState(state)
-        return `Update ${version} is still being prepared; the Update button will return when it is ready.`
+        return `Update ${version} is still being prepared; the sidebar update entry will be available when it is ready.`
       }
       state.preparePid = null
     }
@@ -1787,7 +1787,7 @@ class IntelUpdater {
         await this.writeState(state)
         return preparedNow
           ? `Update ${version} is not ready to install yet; run intel_updater_check to refresh the update state.`
-          : `Update ${version} is still being prepared; the Update button will return when it is ready.`
+          : `Update ${version} is still being prepared; the sidebar update entry will be available when it is ready.`
       }
       await this.writeState(state)
       await this.log(`user requested installation of ${version}`)
@@ -1920,7 +1920,7 @@ export function apply(ctx, config = {}) {
 
   const checkTool = {
     name: 'intel_updater_check',
-    description: 'Check the configured GitHub repository now for a newer Intel macOS DSH release, automatically download and verify it, and prepare the replacement app in the background. Stable releases are preferred by default; alpha, beta, and rc prereleases are included only when useAlpha is enabled. Preparing does not install, quit, or restart DSH; the user starts installation by clicking Update in the DSH sidebar. Updates are unsigned and not notarized. May download hundreds of megabytes.',
+    description: 'Check the configured GitHub repository now for a newer Intel macOS DSH release, automatically download and verify it, and prepare the replacement app in the background. Stable releases are preferred by default; alpha, beta, and rc prereleases are included only when useAlpha is enabled. Preparing does not install, quit, or restart DSH; the user starts installation by clicking the update entry in the DSH sidebar. Updates are unsigned and not notarized. May download hundreds of megabytes.',
     parameters: noArguments(),
     output: textOutput(),
     host: 'independent',

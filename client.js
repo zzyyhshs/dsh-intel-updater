@@ -10,28 +10,34 @@ window.__ModuleLoader__.load({
     const NS = 'dshIntelUpdater'
     const ROUTE = '/dsh-intel-updater'
     const zh = {
-      nav: 'DSH 更新',
       title: 'DSH Intel Mac 更新',
-      intro: '这里只管理 DSH 应用本身的更新。插件启用时会自动检查 GitHub Releases，并在发现新版本后下载、校验，再在后台准备好替换应用。默认只考虑正式版，跳过 alpha、beta、rc 等预发布版本；可在下方开启“使用 Alpha 版本”。准备好后左下角才会出现“更新”按钮；点击后 DSH 会立即退出，替换应用并自动重新打开。插件自身的更新设置位于 插件 → DSH Intel Mac 更新 → 设置。',
+      intro: '这里只管理 DSH 应用本身的更新。插件启用时会自动检查 GitHub Releases，并在发现新版本后下载、校验，再在后台准备好替换应用。默认只考虑正式版，跳过 alpha、beta、rc 等预发布版本；可在下方开启“使用 Alpha 版本”。准备好后侧栏会出现更新入口，点击后 DSH 会退出、替换应用并自动重新打开。插件自身的更新设置位于 插件 → DSH Intel Mac 更新 → 设置。',
       running: '正在运行',
       onDisk: '磁盘上的应用',
       latest: '最新版本',
       check: '检查更新',
-      checking: '正在检查…',
+      checking: '正在检查更新…',
+      checkingDetail: '正在检查 GitHub Releases 中的新版本。',
       update: '更新',
       updating: '正在更新…',
       saving: '正在保存设置…',
       updateTitle: '安装已准备好的新版本（退出 DSH 后完成）',
       updateTitleAuto: '立即安装已准备好的新版本并自动重启 DSH',
+      installRestart: '安装并重启',
+      installUpdate: '安装更新',
+      retryUpdate: '重试更新',
+      preparingUpdate: '正在准备更新…',
+      preparingDetail: '正在后台准备 {version} 的替换应用。',
+      installingSidebar: '正在准备重启…',
       useAlpha: '使用 Alpha 版本',
       useAlphaHint: '关闭时只考虑正式版，跳过 alpha、beta、rc 等预发布版本；开启后也接收预发布版本。',
       loading: '正在读取更新状态…',
       notChecked: '尚未检查更新。',
       upToDate: '已是最新版本（{version}）。',
       downloading: '发现新版本 {version}，正在自动下载并校验…',
-      preparing: '新版本 {version} 已下载，正在后台准备替换应用；准备好后左下角会出现“更新”按钮。',
-      updateReady: '新版本 {version} 已准备好。点击左下角“更新”按钮安装。',
-      updateReadyAuto: '新版本 {version} 已准备好。点击左下角“更新”按钮后，DSH 会立即退出并自动重启完成更新。',
+      preparing: '新版本 {version} 已下载，正在后台准备替换应用；准备好后侧栏会出现更新入口。',
+      updateReady: '新版本 {version} 已准备好。点击侧栏的更新按钮安装。',
+      updateReadyAuto: '新版本 {version} 已准备好。点击侧栏的更新按钮后，DSH 会立即退出并自动重启完成更新。',
       installing: '已开始安装 {version}，退出并重新打开 DSH 后完成。',
       installingAuto: '已开始安装 {version}，DSH 将自动退出并重启。',
       pendingRestart: '{version} 已安装到磁盘，请退出并重新打开 DSH 完成更新。',
@@ -55,28 +61,34 @@ window.__ModuleLoader__.load({
       unknown: '未知',
     }
     const en = {
-      nav: 'DSH updates',
       title: 'DSH Intel Mac updates',
-      intro: 'This page manages updates for the DSH app only. While this plugin is enabled, it checks GitHub Releases automatically, downloads and verifies new Intel builds, and prepares the replacement app in the background. By default only stable releases are considered; alpha, beta, and rc prereleases are skipped unless “Use alpha versions” is enabled below. The Update button appears in the sidebar once an update is ready; clicking it makes DSH quit immediately, replace the app, and reopen automatically. The plugin’s own update settings live in Plugins → DSH Intel Mac updater → Settings.',
+      intro: 'This section manages updates for the DSH app only. While this plugin is enabled, it checks GitHub Releases automatically, downloads and verifies new Intel builds, and prepares the replacement app in the background. By default only stable releases are considered; alpha, beta, and rc prereleases are skipped unless “Use alpha versions” is enabled below. Once the update is ready, an update entry appears in the sidebar; clicking it makes DSH quit, replace the app, and reopen automatically. The plugin’s own update settings live in Plugins → DSH Intel Mac updater → Settings.',
       running: 'Running',
       onDisk: 'On-disk app',
       latest: 'Latest release',
       check: 'Check for updates',
-      checking: 'Checking…',
+      checking: 'Checking for updates…',
+      checkingDetail: 'Checking GitHub Releases for a new version.',
       update: 'Update',
       updating: 'Updating…',
       saving: 'Saving settings…',
       updateTitle: 'Install the prepared update (finishes after DSH exits)',
       updateTitleAuto: 'Install the prepared update now and restart DSH automatically',
+      installRestart: 'Install and Restart',
+      installUpdate: 'Install update',
+      retryUpdate: 'Retry update',
+      preparingUpdate: 'Preparing update…',
+      preparingDetail: 'Preparing the replacement app for {version} in the background.',
+      installingSidebar: 'Preparing to restart…',
       useAlpha: 'Use alpha versions',
       useAlphaHint: 'When off, only stable releases are considered; alpha, beta, and rc prereleases are skipped. Turn on to include prereleases.',
       loading: 'Reading update status…',
       notChecked: 'Updates have not been checked yet.',
       upToDate: 'Up to date ({version}).',
       downloading: 'New version {version} found; downloading and verifying…',
-      preparing: 'Version {version} is downloaded; preparing the replacement in the background. The Update button will appear when it is ready.',
-      updateReady: 'Version {version} is ready. Click Update in the sidebar to install it.',
-      updateReadyAuto: 'Version {version} is ready. Click Update in the sidebar; DSH will quit and restart immediately.',
+      preparing: 'Version {version} is downloaded; preparing the replacement in the background. An update entry will appear in the sidebar when it is ready.',
+      updateReady: 'Version {version} is ready. Click the update entry in the sidebar to install it.',
+      updateReadyAuto: 'Version {version} is ready. Click the update entry in the sidebar; DSH will quit and restart immediately.',
       installing: 'Installing {version}; quit and reopen DSH to finish.',
       installingAuto: 'Installing {version}; DSH will quit and restart automatically.',
       pendingRestart: '{version} is installed on disk. Quit and reopen DSH to finish the update.',
@@ -178,9 +190,9 @@ window.__ModuleLoader__.load({
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 16px;
+        gap: 24px;
         padding: 14px 0 0;
-        border-top: 0.5px solid var(--dsw-alias-border-l1);
+        border-top: 0.5px solid var(--dsw-alias-border-l2);
       }
       .dsi-setting-copy {
         display: flex;
@@ -191,49 +203,51 @@ window.__ModuleLoader__.load({
       .dsi-setting-label {
         font-size: 14px;
         line-height: 22px;
-        font-weight: 500;
+        font-weight: 400;
         color: var(--dsw-alias-label-primary);
       }
       .dsi-setting-desc {
-        font-size: 13px;
-        line-height: 20px;
+        font-size: 12px;
+        line-height: 18px;
         color: var(--dsw-alias-label-tertiary);
         overflow-wrap: anywhere;
       }
       .dsi-switch {
-        position: relative;
-        flex: none;
         box-sizing: border-box;
+        position: relative;
+        flex: 0 0 auto;
         width: 36px;
         height: 20px;
-        margin: 0;
-        padding: 0;
-        border: none;
+        padding: 2px;
+        border: 0;
         border-radius: 999px;
+        corner-shape: round;
         background: var(--dsw-alias-border-l3);
         cursor: pointer;
-        transition: background-color 140ms ease;
       }
       .dsi-switch[aria-checked='true'] {
-        background: var(--dsw-alias-button-primary-fill);
+        background: var(--dsw-alias-brand-primary);
+      }
+      .dsi-switch:disabled {
+        cursor: default;
+        opacity: 0.5;
+      }
+      .dsi-switch:focus-visible {
+        outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+        outline-offset: 2px;
       }
       .dsi-switch-thumb {
-        position: absolute;
-        top: 2px;
-        left: 2px;
+        display: block;
         width: 16px;
         height: 16px;
         border-radius: 50%;
-        background: #fff;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
-        transition: transform 140ms ease;
+        corner-shape: round;
+        background: var(--dsw-alias-switch-thumb);
+        transition: transform 120ms ease;
       }
       .dsi-switch[aria-checked='true'] .dsi-switch-thumb {
+        background: var(--dsw-alias-label-primary-foreground);
         transform: translateX(16px);
-      }
-      .dsi-switch:disabled {
-        cursor: not-allowed;
-        opacity: 0.55;
       }
       .dsi-actions {
         display: flex;
@@ -244,10 +258,15 @@ window.__ModuleLoader__.load({
       }
       .dsi-button {
         box-sizing: border-box;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
         height: 36px;
         padding: 0 14px;
-        border: 0.5px solid var(--dsw-alias-border-l3);
+        border: 0.5px solid transparent;
         border-radius: var(--dsw-radius-md);
+        box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsh-button-outline-color, var(--dsw-alias-border-l3));
         background: transparent;
         color: var(--dsw-alias-label-primary);
         font-family: inherit;
@@ -262,104 +281,138 @@ window.__ModuleLoader__.load({
         }
       }
       .dsi-button:focus-visible,
-      .dsi-foot-button:focus-visible,
-      .dsi-switch:focus-visible {
-        outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+      .dsi-indicator:focus-visible {
+        outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
         outline-offset: 2px;
       }
-      .dsi-button:disabled,
-      .dsi-foot-button:disabled {
+      .dsi-button:disabled {
         cursor: not-allowed;
-        opacity: 0.55;
+        opacity: 0.4;
       }
-      .dsi-foot-button[aria-busy='true'] {
-        opacity: 0.85;
+      .dsi-update-item {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        min-width: 0;
+        padding: 16px 0;
+        color: var(--dsw-alias-label-primary);
       }
-      .dsi-foot {
-        flex: none;
+      .dsi-update-title {
+        font-size: 14px;
+        line-height: 22px;
+        font-weight: 400;
+        color: var(--dsw-alias-label-primary);
+      }
+      .dsi-update-desc {
+        margin-top: 4px;
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--dsw-alias-label-tertiary);
+        overflow-wrap: anywhere;
+      }
+      .dsi-rows-compact {
+        gap: 4px;
+      }
+      .dsi-rows-compact .dsi-row {
+        font-size: 12px;
+        line-height: 18px;
+      }
+      .dsi-update-item .dsi-status {
+        font-size: 12px;
+        line-height: 18px;
+      }
+      .dsi-indicator-wrap {
         display: flex;
         align-items: center;
         width: 100%;
-        height: 42px;
-        margin: 8px 0 0;
-      }
-      .dsi-foot-button {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        width: calc(100% + 4px);
-        height: 42px;
-        margin: 0 -2px;
-        padding: 0 10px 0 8px;
-        box-sizing: border-box;
-        border: none;
-        border-radius: var(--dsw-radius-md);
-        background: transparent;
-        color: var(--dsw-alias-label-primary);
-        font-family: inherit;
-        font-size: 14px;
-        line-height: 22px;
-        cursor: pointer;
-        overflow: hidden;
-      }
-      @media (hover: hover) {
-        .dsi-foot-button:hover:not(:disabled) {
-          background: var(--dsw-alias-interactive-bg-hover);
-        }
-      }
-      .dsi-foot-label {
         min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .dsi-spinner {
-        flex: none;
         box-sizing: border-box;
-        width: 16px;
-        height: 16px;
-        border: 1.5px solid currentColor;
-        border-right-color: transparent;
-        border-radius: 50%;
-        opacity: 0.75;
-        animation: dsi-spin 0.8s linear infinite;
+        padding: 4px 12px 2px;
       }
-      .dsi-foot-rail .dsi-spinner {
-        width: 18px;
-        height: 18px;
+      .dsi-indicator-rail-wrap {
+        width: auto;
+        justify-content: center;
+        padding: 4px 0 8px;
+      }
+      .dsi-indicator {
+        display: inline-grid;
+        grid-template-columns: 14px max-content;
+        align-items: center;
+        column-gap: 4px;
+        flex: none;
+        height: 28px;
+        padding: 0 8px;
+        box-sizing: border-box;
+        border: 1px solid color-mix(in srgb, var(--dsw-alias-brand-primary-new-colorprimary-new-color) 20%, transparent);
+        border-radius: var(--dsw-radius-sm);
+        color: var(--dsw-alias-brand-primary-new-colorprimary-new-color);
+        background: color-mix(in srgb, var(--dsw-alias-brand-primary-new-colorprimary-new-color) 8%, transparent);
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 18px;
+        text-align: left;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .dsi-indicator[aria-disabled='true'] {
+        cursor: default;
+      }
+      .dsi-indicator-rail {
+        display: inline-flex;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        border-radius: 50%;
+      }
+      .dsi-indicator-icon {
+        display: grid;
+        place-items: center;
+        width: 14px;
+        height: 14px;
+      }
+      .dsi-indicator-error-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        corner-shape: round;
+        background: currentColor;
+      }
+      .dsi-indicator-spin {
+        animation: dsi-spin 1s linear infinite;
       }
       @keyframes dsi-spin {
         to { transform: rotate(360deg); }
       }
-      .dsi-foot.dsi-foot-rail {
-        width: 36px;
-        height: 36px;
-        margin: 0;
-      }
-      .dsi-foot-rail .dsi-foot-button {
-        justify-content: center;
-        width: 36px;
-        height: 36px;
-        margin: 0;
-        padding: 0;
-        gap: 0;
-        border-radius: 50%;
+      @media (prefers-reduced-motion: reduce) {
+        .dsi-indicator-spin {
+          animation: none;
+        }
       }
     `
 
-    function UpdaterIcon({ size = 16 }) {
+    function DownloadIcon({ size = 14 }) {
       return h('svg', {
         width: size, height: size, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true,
       },
-      h('rect', { x: '1.5', y: '1.5', width: '13', height: '13', rx: '3.5', stroke: 'currentColor', strokeWidth: '1.25' }),
       h('path', {
-        d: 'M8 4.9v6.1M5.4 8.4 8 11l2.6-2.6', stroke: 'currentColor', strokeWidth: '1.35',
+        d: 'M8 2.5v7.2M5.2 7.2 8 10l2.8-2.8M3 12.5h10', stroke: 'currentColor', strokeWidth: '1.35',
         strokeLinecap: 'round', strokeLinejoin: 'round',
       }))
     }
 
+    function SpinnerIcon({ size = 14 }) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true,
+        className: 'dsi-indicator-spin',
+      },
+      h('circle', { cx: '8', cy: '8', r: '5.5', stroke: 'currentColor', strokeOpacity: '0.25', strokeWidth: '1.5' }),
+      h('path', { d: 'M8 2.5a5.5 5.5 0 0 1 5.5 5.5', stroke: 'currentColor', strokeWidth: '1.5', strokeLinecap: 'round' }))
+    }
+
     function createStore() {
-      let snapshot = { status: null, loading: true, error: null, action: null }
+      let snapshot = { status: null, loading: true, error: null, errorAction: null, action: null }
       const listeners = new Set()
       let active = false
       let timer = null
@@ -377,14 +430,14 @@ window.__ModuleLoader__.load({
           if (!response.ok) throw new Error(`HTTP ${response.status}`)
           const status = await response.json()
           if (current !== sequence) return
-          set({ status, loading: false, error: null })
+          set({ status, loading: false, error: null, errorAction: null })
         } catch (error) {
           if (current !== sequence) return
-          set({ loading: false, error: error instanceof Error ? error.message : String(error) })
+          set({ loading: false, error: error instanceof Error ? error.message : String(error), errorAction: 'refresh' })
         }
       }
       const post = async (path, action, body) => {
-        set({ action, error: null })
+        set({ action, error: null, errorAction: null })
         try {
           const headers = { accept: 'application/json', 'x-dsh-intel-updater': '1' }
           const init = { method: 'POST', credentials: 'same-origin', headers }
@@ -401,7 +454,7 @@ window.__ModuleLoader__.load({
           else await refresh()
           return data.message
         } catch (error) {
-          set({ error: error instanceof Error ? error.message : String(error) })
+          set({ error: error instanceof Error ? error.message : String(error), errorAction: action })
           throw error
         } finally {
           set({ action: null })
@@ -431,10 +484,10 @@ window.__ModuleLoader__.load({
         refresh,
         check: () => post('/check', 'checking'),
         update: () => post('/update', 'updating'),
-        setUseAlpha: (useAlpha) => post('/use-alpha', 'settings', { useAlpha }),
+        setUseAlpha: (useAlpha) => post('/use-alpha', 'dshSettings', { useAlpha }),
         pluginCheck: () => post('/plugin-check', 'pluginChecking'),
         pluginUpdate: () => post('/plugin-update', 'pluginUpdating'),
-        setPluginAutoUpdate: (pluginAutoUpdate) => post('/plugin-auto-update', 'settings', { pluginAutoUpdate }),
+        setPluginAutoUpdate: (pluginAutoUpdate) => post('/plugin-auto-update', 'pluginSettings', { pluginAutoUpdate }),
       }
     }
 
@@ -460,9 +513,7 @@ window.__ModuleLoader__.load({
         function statusText(status, snap, t) {
           if (snap.action === 'checking') return t('checking')
           if (snap.action === 'updating') return t('updating')
-          if (snap.action === 'pluginChecking') return t('checking')
-          if (snap.action === 'pluginUpdating') return t('updating')
-          if (snap.action === 'settings') return t('saving')
+          if (snap.action === 'dshSettings') return t('saving')
           if (status === null) return t('loading')
           if (status.pendingRestartVersion !== null) return t('pendingRestart', { version: status.pendingRestartVersion })
           if (status.helperRunning) return t(status.relaunchAfterInstall ? 'installingAuto' : 'installing', { version: status.stagedVersion ?? status.latestVersion ?? '' })
@@ -486,38 +537,39 @@ window.__ModuleLoader__.load({
           const busy = snap.action !== null
           const useAlpha = status?.useAlpha === true
           const toggleDisabled = busy || status === null || status.helperRunning === true
-          return h('div', { className: 'dsi-page' },
-            h('h2', { className: 'dsi-title' }, t('title')),
-            h('p', { className: 'dsi-intro' }, t('intro')),
-            h('div', { className: 'dsi-card' },
-              h('dl', { className: 'dsi-rows' },
-                h('div', { className: 'dsi-row' }, h('dt', null, t('running')), h('dd', null, status?.runningVersion ?? t('unknown'))),
-                h('div', { className: 'dsi-row' }, h('dt', null, t('onDisk')), h('dd', null, status?.onDiskVersion ?? t('unknown'))),
-                h('div', { className: 'dsi-row' }, h('dt', null, t('latest')), h('dd', null, status?.latestVersion ?? t('unknown')))),
-              h('p', { className: 'dsi-status', role: 'status' }, statusText(status, snap, t)),
-              snap.error === null ? null : h('p', { className: 'dsi-error', role: 'alert' }, snap.error),
-              h('div', { className: 'dsi-setting-row' },
-                h('div', { className: 'dsi-setting-copy' },
-                  h('span', { className: 'dsi-setting-label' }, t('useAlpha')),
-                  h('span', { className: 'dsi-setting-desc' }, t('useAlphaHint'))),
-                h('button', {
-                  type: 'button',
-                  role: 'switch',
-                  className: 'dsi-switch',
-                  'aria-checked': useAlpha ? 'true' : 'false',
-                  'aria-label': t('useAlpha'),
-                  title: t('useAlphaHint'),
-                  disabled: toggleDisabled,
-                  onClick: () => { void store.setUseAlpha(!useAlpha).catch(() => {}) },
-                }, h('span', { className: 'dsi-switch-thumb', 'aria-hidden': true }))),
-              h('div', { className: 'dsi-actions' },
-                h('button', {
-                  type: 'button',
-                  className: 'dsi-button',
-                  disabled: busy || checking,
-                  onClick: () => { void store.check().catch(() => {}) },
-                }, checking ? t('checking') : t('check')))
-            ))
+          const showError = snap.error !== null && (snap.errorAction === null || ['checking', 'updating', 'dshSettings', 'refresh'].includes(snap.errorAction))
+          return h('div', { className: 'dsi-update-item' },
+            h('div', null,
+              h('div', { className: 'dsi-update-title' }, t('title')),
+              h('div', { className: 'dsi-update-desc' }, t('intro'))),
+            h('dl', { className: 'dsi-rows dsi-rows-compact' },
+              h('div', { className: 'dsi-row' }, h('dt', null, t('running')), h('dd', null, status?.runningVersion ?? t('unknown'))),
+              h('div', { className: 'dsi-row' }, h('dt', null, t('onDisk')), h('dd', null, status?.onDiskVersion ?? t('unknown'))),
+              h('div', { className: 'dsi-row' }, h('dt', null, t('latest')), h('dd', null, status?.latestVersion ?? t('unknown')))),
+            h('p', { className: 'dsi-status', role: 'status' }, statusText(status, snap, t)),
+            showError ? h('p', { className: 'dsi-error', role: 'alert' }, snap.error) : null,
+            h('div', { className: 'dsi-setting-row' },
+              h('div', { className: 'dsi-setting-copy' },
+                h('span', { className: 'dsi-setting-label' }, t('useAlpha')),
+                h('span', { className: 'dsi-setting-desc' }, t('useAlphaHint'))),
+              h('button', {
+                type: 'button',
+                role: 'switch',
+                className: 'dsi-switch',
+                'aria-checked': useAlpha ? 'true' : 'false',
+                'aria-label': t('useAlpha'),
+                title: t('useAlphaHint'),
+                disabled: toggleDisabled,
+                onClick: () => { void store.setUseAlpha(!useAlpha).catch(() => {}) },
+              }, h('span', { className: 'dsi-switch-thumb', 'aria-hidden': true }))),
+            h('div', { className: 'dsi-actions' },
+              h('button', {
+                type: 'button',
+                className: 'dsi-button',
+                disabled: busy || checking || status === null,
+                onClick: () => { void store.check().catch(() => {}) },
+              }, checking ? t('checking') : t('check')))
+          )
         }
 
         function PluginSettings(props) {
@@ -532,10 +584,12 @@ window.__ModuleLoader__.load({
           const pluginBusy = busy || status?.pluginUpdating === true
           const pluginAutoUpdate = status?.pluginAutoUpdate === true
           const pluginChecking = snap.action === 'pluginChecking' || status?.pluginLastCheckResult === 'checking'
+          const showError = snap.error !== null && (snap.errorAction === null || ['pluginChecking', 'pluginUpdating', 'pluginSettings', 'refresh'].includes(snap.errorAction))
           let pluginStatus = t('pluginNotChecked')
           if (status?.pluginLastCheckResult === 'error') pluginStatus = status.pluginLastCheckError ?? t('checkFailed')
           else if (status?.pluginUpdateAvailable) pluginStatus = t('pluginAvailable', { version: status.pluginLatestVersion ?? '' })
           else if (status?.pluginLastCheckResult === 'up-to-date') pluginStatus = t('pluginUpToDate')
+          else if (snap.action === 'pluginSettings') pluginStatus = t('saving')
           else if (status?.pluginLastUpdateResult) pluginStatus = status.pluginLastUpdateResult
           return h('div', { className: 'dsi-page' },
             h('div', { className: 'dsi-card' },
@@ -559,7 +613,7 @@ window.__ModuleLoader__.load({
                   disabled: pluginBusy || status === null,
                   onClick: () => { void store.setPluginAutoUpdate(!pluginAutoUpdate).catch(() => {}) },
                 }, h('span', { className: 'dsi-switch-thumb', 'aria-hidden': true }))),
-              snap.error === null ? null : h('p', { className: 'dsi-error', role: 'alert' }, snap.error),
+              showError ? h('p', { className: 'dsi-error', role: 'alert' }, snap.error) : null,
               h('div', { className: 'dsi-actions' },
                 h('button', {
                   type: 'button',
@@ -581,53 +635,86 @@ window.__ModuleLoader__.load({
           const snap = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
           const status = snap.status
           if (status === null) return null
+          const wide = props.wide !== false
           const installing = status.helperRunning === true
-          if (status.updateReady !== true && !installing) return null
-          const busy = snap.action === 'updating' || installing
-          const updateTitle = status.relaunchAfterInstall ? t('updateTitleAuto') : t('updateTitle')
-          const title = installing
-            ? t(status.relaunchAfterInstall ? 'installingAuto' : 'installing', { version: status.stagedVersion ?? status.latestVersion ?? '' })
-            : (snap.error === null ? updateTitle : `${updateTitle}: ${snap.error}`)
-          const icon = busy
-            ? h('span', { className: 'dsi-spinner', 'aria-hidden': true })
-            : h(UpdaterIcon, { size: props.wide ? 16 : 18 })
-          return h('div', { className: props.wide ? 'dsi-foot' : 'dsi-foot dsi-foot-rail' },
+          const checking = snap.action === 'checking' || status.lastCheckResult === 'checking'
+          const updating = snap.action === 'updating'
+          const preparing = status.preparingUpdate === true
+          const ready = status.updateReady === true
+          let phase = null
+          if (installing || updating) phase = 'installing'
+          else if (checking) phase = 'checking'
+          else if (preparing) phase = 'preparing'
+          else if (ready && !(snap.error !== null && snap.errorAction === 'updating')) phase = 'ready'
+          else if (status.lastCheckResult === 'error' || snap.errorAction === 'updating' || snap.errorAction === 'checking') phase = 'error'
+          if (phase === null) return null
+          const version = status.stagedVersion ?? status.latestVersion ?? ''
+          let label
+          let detail
+          let errorDot = false
+          let disabled = false
+          if (phase === 'installing') {
+            label = t('installingSidebar')
+            detail = t(status.relaunchAfterInstall ? 'installingAuto' : 'installing', { version })
+            disabled = true
+          } else if (phase === 'checking') {
+            label = t('checking')
+            detail = t('checkingDetail')
+            disabled = true
+          } else if (phase === 'preparing') {
+            label = t('preparingUpdate')
+            detail = t('preparingDetail', { version })
+            disabled = true
+          } else if (phase === 'error') {
+            label = t('retryUpdate')
+            detail = snap.error ?? status.lastCheckError ?? label
+            errorDot = true
+          } else {
+            label = t(status.relaunchAfterInstall ? 'installRestart' : 'installUpdate')
+            detail = snap.error === null
+              ? t(status.relaunchAfterInstall ? 'updateTitleAuto' : 'updateTitle')
+              : `${t(status.relaunchAfterInstall ? 'updateTitleAuto' : 'updateTitle')}: ${snap.error}`
+          }
+          const icon = errorDot
+            ? h('span', { className: 'dsi-indicator-error-dot', 'aria-hidden': true })
+            : disabled
+              ? h(SpinnerIcon, { size: 14 })
+              : h(DownloadIcon, { size: 14 })
+          const retry = () => {
+            if (ready) void store.update().catch(() => {})
+            else void store.check().catch(() => {})
+          }
+          const onClick = () => {
+            if (disabled) return
+            if (phase === 'error') retry()
+            else void store.update().catch(() => {})
+          }
+          return h('div', { className: wide ? 'dsi-indicator-wrap' : 'dsi-indicator-wrap dsi-indicator-rail-wrap' },
             h('button', {
               type: 'button',
-              className: 'dsi-foot-button',
-              title,
-              'aria-label': busy ? t('updating') : t('update'),
-              'aria-busy': busy ? 'true' : undefined,
-              disabled: busy,
-              onClick: () => { void store.update().catch(() => {}) },
+              className: wide ? 'dsi-indicator' : 'dsi-indicator dsi-indicator-rail',
+              title: detail,
+              'aria-label': label,
+              'aria-disabled': disabled ? 'true' : undefined,
+              onClick,
             },
-            icon,
-            props.wide ? h('span', { className: 'dsi-foot-label' }, busy ? t('updating') : t('update')) : null))
+            h('span', { className: 'dsi-indicator-icon', 'aria-hidden': true }, icon),
+            wide ? h('span', null, label) : null))
         }
 
-        function SettingsIcon(props) {
-          return h(UpdaterIcon, { size: props.size ?? 16 })
-        }
-
-        ctx.slots.inject('settings.section', () => ctx.slots.register({
-          name: 'settings.section',
+        ctx.slots.inject('settings.general.group.updates.item', () => ctx.slots.register({
+          name: 'settings.general.group.updates.item',
           id: 'intel-updater',
-          order: 40,
-          label: () => boundT('nav'),
+          order: 90,
+          label: () => boundT('title'),
           locale: NS,
         }, UpdatesSection))
-
-        ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
-          name: 'settings.section.icon',
-          id: 'intel-updater',
-          label: () => boundT('nav'),
-        }, SettingsIcon))
 
         ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
           name: 'sidebar.footer.action',
           id: 'intel-updater',
           order: 10,
-          label: () => boundT('update'),
+          label: () => boundT('title'),
           locale: NS,
         }, UpdateFooterButton))
 

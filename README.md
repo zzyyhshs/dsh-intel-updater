@@ -1,28 +1,28 @@
 # DSH Intel Mac updater
 
-为 DSH Desktop 的 Intel Mac（x86_64）构建提供自动更新。插件**启用时**会自动检查 `zzyyhshs/deepseek-harness`（可配置）的 GitHub Releases，**默认只考虑正式版，跳过 alpha、beta、rc 等预发布版本**；可在设置中开启“使用 Alpha 版本”。发现符合条件的新版本后自动下载并校验 Intel x64 DMG，再在后台把替换应用准备好。准备完成后，左下角才显示带图标的 **“更新”** 按钮。**只有点击“更新”按钮后才会真正安装**：安装助手立即请求 DSH 退出，替换已准备好的应用，并以干净的启动环境自动重新打开 DSH。没有符合条件的更新时不显示更新按钮。
+为 DSH Desktop 的 Intel Mac（x86_64）构建提供自动更新。插件**启用时**会自动检查 `zzyyhshs/deepseek-harness`（可配置）的 GitHub Releases，**默认只考虑正式版，跳过 alpha、beta、rc 等预发布版本**；可在设置中开启“使用 Alpha 版本”。发现符合条件的新版本后自动下载并校验 Intel x64 DMG，再在后台把替换应用准备好。准备完成后，侧栏底部会出现与原生更新指示器同样式的 **“安装并重启”** 入口（放在原生位置、由插件驱动，不依赖 Electron 原生更新源）。**只有点击这个入口后才会真正安装**：安装助手立即请求 DSH 退出，替换已准备好的应用，并以干净的启动环境自动重新打开 DSH。没有符合条件的更新、或未处于检查/准备/可安装/失败状态时不显示侧栏入口。
 
-此外，插件还可以更新**它自己**：在 **插件 → DSH Intel Mac 更新 → 设置** 中提供“检查插件更新”“更新插件”和默认关闭的“自动更新插件”。插件自更新来自 `zzyyhshs/dsh-intel-updater`（可配置）的 GitHub Releases，只替换插件文件并重新加载插件，不会退出或自动更新 DSH 应用。全局 **设置 → DSH 更新** 只管理 DSH 应用本身的更新。
+此外，插件还可以更新**它自己**：在 **插件 → DSH Intel Mac 更新 → 设置** 中提供“检查插件更新”“更新插件”和默认关闭的“自动更新插件”。插件自更新来自 `zzyyhshs/dsh-intel-updater`（可配置）的 GitHub Releases，只替换插件文件并重新加载插件，不会退出或自动更新 DSH 应用。DSH 应用自身的更新状态和 Alpha 开关位于 **设置 → 通用设置 → 版本与更新**。
 
 ## English summary
 
-While enabled, this plugin checks GitHub Releases in `zzyyhshs/deepseek-harness` for newer Intel Mac DSH builds. By default only stable releases are considered; alpha, beta, and rc prereleases are skipped unless **Use alpha versions** is enabled. The plugin downloads and verifies the DMG and prepares the replacement app in the background without touching the installed app. Once preparation is complete, an **Update** button appears in the sidebar. Only clicking Update installs it: the helper immediately quits DSH, swaps in the prepared app, keeps a backup, and reopens DSH with a clean launch environment. The Settings page “DSH updates” provides a manual **Check for updates** button and the alpha preference switch; it manages only the DSH app. The plugin’s own update controls (**Check plugin updates**, **Update plugin**, and the default-off **Auto-update plugin** switch) live under Plugins → DSH Intel Mac updater → Settings and update only the plugin from `zzyyhshs/dsh-intel-updater` GitHub Releases, never the DSH app. Disabling the plugin stops checks, downloads, and preparation, removes its UI, and cancels prepared updates and helpers. Updates are unsigned and not notarized.
+While enabled, this plugin checks GitHub Releases in `zzyyhshs/deepseek-harness` for newer Intel Mac DSH builds. By default only stable releases are considered; alpha, beta, and rc prereleases are skipped unless **Use alpha versions** is enabled. The plugin downloads and verifies the DMG and prepares the replacement app in the background without touching the installed app. Once preparation is complete, an **Install and Restart** entry styled like the native update indicator appears in the sidebar (native position, plugin-driven; it does not use the Electron native update source). Only clicking that entry installs it: the helper immediately quits DSH, swaps in the prepared app, keeps a backup, and reopens DSH with a clean launch environment. The DSH app’s update status and alpha switch live under Settings → General → Version and updates. The plugin’s own update controls (**Check plugin updates**, **Update plugin**, and the default-off **Auto-update plugin** switch) live under Plugins → DSH Intel Mac updater → Settings and update only the plugin from `zzyyhshs/dsh-intel-updater` GitHub Releases, never the DSH app. Disabling the plugin stops checks, downloads, and preparation, removes its UI, and cancels prepared updates and helpers. Updates are unsigned and not notarized.
 
 ## 界面
 
-- 左下角 **设置 → DSH 更新**：只管理 DSH 应用本身。显示正在运行版本、磁盘上的应用版本、最新 Release 和当前状态，并提供 **“检查更新”** 按钮和 **“使用 Alpha 版本”** 开关。开关默认关闭；关闭时只考虑正式版，跳过预发布版本；开启后也接收 alpha、beta、rc 等预发布版本。切换后会保存到 profile 配置并立即重新检查。点击“检查更新”后会立即检查，并在有新版本时自动下载、校验、准备替换应用（不会安装）。新版本下载后、替换应用准备完成前，状态会显示“正在后台准备…”，此时左下角暂不显示“更新”按钮。该页面不包含插件自身的更新开关。
+- **设置 → 通用设置 → 版本与更新**（原生更新分组）：只管理 DSH 应用本身。插件在这一分组注册自己的更新项，显示正在运行版本、磁盘上的应用版本、最新 Release 和当前状态，并提供 **“检查更新”** 按钮和 **“使用 Alpha 版本”** 开关。开关默认关闭；关闭时只考虑正式版，跳过预发布版本；开启后也接收 alpha、beta、rc 等预发布版本。切换后会保存到 profile 配置并立即重新检查。点击“检查更新”后会立即检查，并在有新版本时自动下载、校验、准备替换应用（不会安装）。新版本下载后、替换应用准备完成前，状态会显示“正在后台准备…”，侧栏入口显示“正在准备更新…”且不可点击。该分组项不包含插件自身的更新开关。
 - **插件 → DSH Intel Mac 更新 → 设置**：插件自身的更新面板。显示当前插件版本、最新插件版本、插件更新状态，提供 **“检查插件更新”**、**“更新插件”** 按钮和默认关闭的 **“自动更新插件”** 开关。开关保存到 `pluginAutoUpdate` 并即时生效；开启后，后台定时检查发现新插件 Release 时会自动下载、备份、替换插件文件并请求插件管理器重载自身（无需更新 DSH 应用，也不会自动更新 DSH）。开启后也会立即触发一次检查。关闭时只做手动检查，点击“更新插件”才会替换并重载。
-- 左下角侧栏底部：当插件已启用、新版本已经准备好、尚未开始安装且没有待重启更新时，会出现带图标的 **“更新”** 按钮。点击后按钮会保持显示为“正在更新…”，并带加载指示；DSH 随即请求退出。若当前有运行中的任务，DSH 可能先弹出退出确认，需要确认后助手才能继续替换并重启。
-- 没有符合条件的更新、下载尚未完成、后台准备尚未完成、更新已开始安装，或已安装待重启时，左下角不会显示可点击的“更新”按钮。没有正式版可更新但存在被跳过的预发布版本时，状态会明确显示已跳过预发布版本。
+- 侧栏底部（原生更新指示器所在区域，`sidebar.footer.action`）：沿用原生指示器的蓝色胶囊样式和位置语义。检查时显示“正在检查更新…”并带旋转图标；下载后准备替换时显示“正在准备更新…”；准备好后显示 **“安装并重启”**（`relaunchAfterInstall: false` 时显示“安装更新”）；失败时显示 **“重试更新”** 与错误圆点。点击“安装并重启”后变为“正在准备重启…”，DSH 随即请求退出。折叠侧栏时只显示图标并保留 aria-label。若当前有运行中的任务，DSH 可能先弹出退出确认，需要确认后助手才能继续替换并重启。
+- 空闲、已是最新版本或没有符合条件的更新时不显示侧栏入口；检查、准备、安装中入口为不可点击状态，待重启时隐藏。没有正式版可更新但存在被跳过的预发布版本时，版本与更新分组项会明确显示已跳过预发布版本。
 
 ## 更新流程
 
 1. 插件启用后延迟 `startupDelaySeconds`（默认 20 秒）做首次检查，之后每 `checkIntervalMinutes`（默认 60 分钟）检查一次。Release 列表使用 ETag 条件请求；插件优先使用环境变量 `GITHUB_TOKEN`/`GH_TOKEN`，或本机 `gh auth token`（认证后限额为每小时 5000 次，匿名仅 60 次）。
 2. 只选择带 `deepseek-harness-<version>-mac-x64-unsigned.dmg`、`SHA256SUMS.txt` 和 `source.json` 的完整 Release，并要求 `source.json` 是 `darwin` / `x64` 且版本匹配。`useAlpha` 关闭时只接受正式版（版本号没有 `alpha`/`beta`/`rc` 等预发布后缀，且 GitHub Release 未标记为 prerelease）；开启时不跳过预发布版本。
 3. 发现比磁盘版本更新的 Release 后，自动下载到缓存并校验 SHA-256、应用版本、bundle ID 和 x86_64 架构。**不会自动安装或替换当前应用。**
-4. 下载校验通过后，插件自动启动准备助手：把新应用复制到当前应用旁的隐藏目录 `.DSH-Update-<version>.app` 并再次校验。这个步骤只准备副本，不会替换 `/Applications/DeepSeek Harness.app`。准备完成后，左下角出现“更新”按钮。
-5. 点击“更新”按钮后，安装助手只做快速校验，**立即请求当前 DSH 退出**，随后等待 DSH 进程完全退出；然后原子替换已准备好的应用，把旧版本备份到 `backups/previous.app`，并自动重新打开新版本。点击后不再需要等待几十秒的复制过程；有活跃任务时，DSH 的退出确认可能让这一步多等一会儿。
-6. 默认 `relaunchAfterInstall: true`：点击“更新”后自动请求退出、替换并重新打开 DSH。该值只影响退出和重启时机；新版本仍会先在后台准备好。将其设为 `false` 时，点击更新后仍会启动安装助手，但需要手动退出 DSH，替换后不自动打开。
+4. 下载校验通过后，插件自动启动准备助手：把新应用复制到当前应用旁的隐藏目录 `.DSH-Update-<version>.app` 并再次校验。这个步骤只准备副本，不会替换 `/Applications/DeepSeek Harness.app`。准备完成后，侧栏出现“安装并重启”入口。
+5. 点击“安装并重启”入口后，安装助手只做快速校验，**立即请求当前 DSH 退出**，随后等待 DSH 进程完全退出；然后原子替换已准备好的应用，把旧版本备份到 `backups/previous.app`，并自动重新打开新版本。点击后不再需要等待几十秒的复制过程；有活跃任务时，DSH 的退出确认可能让这一步多等一会儿。
+6. 默认 `relaunchAfterInstall: true`：点击“安装并重启”后自动请求退出、替换并重新打开 DSH。该值只影响退出和重启时机；新版本仍会先在后台准备好。将其设为 `false` 时，点击“安装更新”后仍会启动安装助手，但需要手动退出 DSH，替换后不自动打开。
 7. 只有版本号更高的 Release 才会下载/安装；相同版本不会重复安装。版本号比较遵循 SemVer，包括 `alpha`、`beta`、`rc` 预发布标识。
 
 如果更新已经替换磁盘上的应用、但当前运行的仍是旧进程，页面会显示待重启状态。完整退出并重新打开 DSH 即可完成切换。**不要**在没有退出旧进程时再次点击更新。
@@ -93,7 +93,7 @@ GitHub Actions 工作流在真实 DSH 运行时冒烟检查通过后，会通过
     appPath: ''
 ```
 
-手动修改配置文件后，在 Plugins 页面关闭再启用该插件行，或完整重启 DSH，使配置重新组合。在“DSH 更新”页切换“使用 Alpha 版本”会即时保存并生效，无需重启。默认值：
+手动修改配置文件后，在 Plugins 页面关闭再启用该插件行，或完整重启 DSH，使配置重新组合。在“设置 → 通用设置 → 版本与更新”中切换“使用 Alpha 版本”会即时保存并生效，无需重启。默认值：
 
 | 配置 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -109,7 +109,7 @@ GitHub Actions 工作流在真实 DSH 运行时冒烟检查通过后，会通过
 
 ## 停用、取消与回滚
 
-- **停用插件后不会自动更新。** 通过 Plugins 页面禁用或卸载时，插件会停止自动检查/下载/后台准备、移除其设置和侧栏按钮；若已有下载的 DMG、已准备的应用副本、准备助手或等待中的安装助手，也会取消并清理。点击“更新”后默认会立即请求退出 DSH；若当前有运行中的任务，DSH 自己的退出确认可能先出现。
+- **停用插件后不会自动更新。** 通过 Plugins 页面禁用或卸载时，插件会停止自动检查/下载/后台准备、移除其设置和侧栏按钮；若已有下载的 DMG、已准备的应用副本、准备助手或等待中的安装助手，也会取消并清理。点击“安装并重启”后默认会立即请求退出 DSH；若当前有运行中的任务，DSH 自己的退出确认可能先出现。
 - 也可以通过智能体调用 `intel_updater_cancel` 取消已下载、准备中或已准备好的更新：它会停止准备/安装助手，删除缓存的 DMG 和已准备的应用副本。它不会改回已安装的应用；点击“检查更新”或下一次自动检查会重新下载并准备。
 - 如果已经准备好更新，但没有点击“更新”就正常退出 DSH，已准备的应用副本会保留；下次启动后可直接点击“更新”。
 - 关闭“使用 Alpha 版本”后会立即重新检查并丢弃已经下载/准备好的预发布更新；不会降级已经安装的版本（包括正在运行的 alpha/rc）。GitHub 上的预发布版本 Release 标记也会在关闭时被跳过。
@@ -122,7 +122,7 @@ GitHub Actions 工作流在真实 DSH 运行时冒烟检查通过后，会通过
 
 ## 智能体工具
 
-这些工具由模型在对话中调用，不等同于设置页面的“检查更新”按钮或左下角“更新”按钮：
+这些工具由模型在对话中调用，不等同于“版本与更新”分组里的“检查更新”按钮或侧栏的“安装并重启”入口：
 
 - `intel_updater_status`：查看运行版本、磁盘版本、待重启状态、当前是否包含预发布版本、最新 Release、下载/准备状态、助手进程、备份路径和上次安装结果。
 - `intel_updater_check`：立即检查，并按当前 `useAlpha` 设置筛选版本；随后自动下载、校验、在后台准备替换应用。不会安装或退出 DSH。
