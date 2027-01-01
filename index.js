@@ -47,6 +47,7 @@ const DEFAULT_CONFIG = Object.freeze({
   appPath: '',
 })
 const CHECKER_INTERVAL_LIMIT_MS = 28 * 24 * 60 * 60 * 1000
+const STATE_BASELINE = Symbol('dshIntelUpdaterStateBaseline')
 
 async function resolveSchemaFactory() {
   try {
@@ -134,6 +135,50 @@ function resolveSettings(config) {
     },
     appPath: typeof input.appPath === 'string' ? input.appPath.trim() : '',
   }
+}
+
+let githubTokenCache = null
+let githubTokenResolvedAt = 0
+async function resolveGithubToken() {
+  if (githubTokenCache !== null) return githubTokenCache
+  if (Date.now() - githubTokenResolvedAt < 60_000) return null
+  githubTokenResolvedAt = Date.now()
+  for (const name of ['GITHUB_TOKEN', 'GH_TOKEN']) {
+    const value = process.env[name]
+    if (typeof value === 'string' && value.trim() !== '') {
+      githubTokenCache = value.trim()
+      return githubTokenCache
+    }
+  }
+  for (const executable of ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']) {
+    try {
+      const { stdout } = await execFileAsync(executable, ['auth', 'token'], { timeout: 5000 })
+      const token = stdout.trim()
+      if (token !== '' && !/invalid|expired/i.test(token)) {
+        githubTokenCache = token
+        return githubTokenCache
+      }
+    } catch {
+      // Try the next gh location; anonymous calls still work.
+    }
+  }
+  githubTokenCache = null
+  return null
+}
+
+function githubApiHeaders(token) {
+  return token === null || token === undefined || token === ''
+    ? {}
+    : { Authorization: `Bearer ${token}` }
+}
+
+function rateLimitTimeFrom(response, bodyText) {
+  if (!((response.status === 403 || response.status === 429) && /rate limit/i.test(bodyText))) return null
+  const reset = Number(response.headers.get('x-ratelimit-reset') ?? '')
+  const retryAfter = Number(response.headers.get('retry-after') ?? '')
+  if (Number.isFinite(reset) && reset > 0) return new Date(reset * 1000).toISOString()
+  if (Number.isFinite(retryAfter) && retryAfter > 0) return new Date(Date.now() + retryAfter * 1000).toISOString()
+  return 'later'
 }
 
 function detectAppPath() {
@@ -257,6 +302,8 @@ class IntelUpdater {
     this.runningCheck = null
     this.runningPluginCheck = null
     this.pluginUpdating = false
+    this.rateLimitUntil = 0
+    this.stateWriteChain = Promise.resolve()
     this.disabled = false
     this.supported = process.platform === 'darwin' && process.arch === 'x64'
   }
@@ -278,23 +325,72 @@ class IntelUpdater {
   }
 
   async readState() {
+    let result = emptyState()
     try {
       const parsed = JSON.parse(await readFile(this.statePath, 'utf8'))
       if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return { ...emptyState(), ...parsed }
+        result = { ...emptyState(), ...parsed }
       }
     } catch {
       // Missing or unreadable state starts clean.
     }
-    return emptyState()
+    Object.defineProperty(result, STATE_BASELINE, {
+      value: { ...result },
+      enumerable: false,
+      configurable: true,
+    })
+    return result
   }
 
   async writeState(state, force = false) {
-    if (this.disabled && !force) return
-    await this.ensureDirs()
-    const temporary = `${this.statePath}.tmp-${process.pid}`
-    await writeFile(temporary, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 })
-    await rename(temporary, this.statePath)
+    const run = async () => {
+      if (this.disabled && !force) return
+      await this.ensureDirs()
+      // Merge only the fields this flow changed into the latest on-disk state so
+      // concurrent DSH checks and plugin self-checks never overwrite each other.
+      const baseline = state !== null && typeof state === 'object' && Object.prototype.hasOwnProperty.call(state, STATE_BASELINE)
+        ? state[STATE_BASELINE]
+        : null
+      const current = await this.readState()
+      const merged = { ...current }
+      if (baseline !== null && typeof baseline === 'object') {
+        for (const key of Object.keys(state)) {
+          if (!Object.prototype.hasOwnProperty.call(baseline, key) || state[key] !== baseline[key]) {
+            merged[key] = state[key]
+          }
+        }
+      } else {
+        for (const key of Object.keys(state)) merged[key] = state[key]
+      }
+      const suffix = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+      const temporary = `${this.statePath}.tmp-${suffix}`
+      await writeFile(temporary, `${JSON.stringify(merged, null, 2)}\n`, { mode: 0o600 })
+      let lastError
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          await rename(temporary, this.statePath)
+          if (baseline !== null) {
+            Object.assign(state, merged)
+            Object.defineProperty(state, STATE_BASELINE, {
+              value: { ...merged },
+              enumerable: false,
+              configurable: true,
+            })
+          }
+          return
+        } catch (error) {
+          lastError = error
+          const code = error !== null && typeof error === 'object' ? error.code : undefined
+          if (code !== 'ENOENT' && code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY') break
+          await new Promise((resolveDelay) => setTimeout(resolveDelay, 50 * (attempt + 1)))
+        }
+      }
+      await rm(temporary, { force: true }).catch(() => {})
+      throw lastError
+    }
+    const chained = this.stateWriteChain.catch(() => {}).then(run)
+    this.stateWriteChain = chained.catch(() => {})
+    return chained
   }
 
   async readLastApply() {
@@ -362,10 +458,11 @@ class IntelUpdater {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(new Error('Request timed out')), timeoutMs)
     try {
+      const token = /^https:\/\/api\.github\.com\//i.test(url) ? await resolveGithubToken() : null
       const response = await fetch(url, {
         redirect: 'follow',
         signal: controller.signal,
-        headers: { 'User-Agent': USER_AGENT, Accept: 'application/vnd.github+json, */*', 'Accept-Encoding': 'identity' },
+        headers: { 'User-Agent': USER_AGENT, Accept: 'application/vnd.github+json, */*', 'Accept-Encoding': 'identity', ...githubApiHeaders(token) },
       })
       const text = await response.text()
       if (!response.ok) throw new Error(`Request failed with HTTP ${response.status}: ${text.slice(0, 240)}`)
@@ -410,25 +507,35 @@ class IntelUpdater {
     } catch {
       // A missing or unreadable cache falls back to a full request.
     }
+    if (Date.now() < this.rateLimitUntil) {
+      if (cached !== undefined) return cached.releases
+      throw new Error(`GitHub API rate limit reached; next request should work after ${new Date(this.rateLimitUntil).toISOString()}`)
+    }
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(new Error('Request timed out')), 30_000)
     try {
+      const token = await resolveGithubToken()
       const headers = {
         'User-Agent': USER_AGENT,
         Accept: 'application/vnd.github+json, */*',
         'Accept-Encoding': 'identity',
+        ...githubApiHeaders(token),
         ...(cached === undefined ? {} : { 'If-None-Match': cached.etag }),
       }
-      const response = await fetch(url, { redirect: 'follow', signal: controller.signal, headers })
+      let response = await fetch(url, { redirect: 'follow', signal: controller.signal, headers })
+      if (response.status === 401 && token !== null && token !== undefined) {
+        const anonymousHeaders = { ...headers }
+        delete anonymousHeaders.Authorization
+        response = await fetch(url, { redirect: 'follow', signal: controller.signal, headers: anonymousHeaders })
+      }
       if (response.status === 304 && cached !== undefined) return cached.releases
       const text = await response.text()
       if (!response.ok) {
-        if ((response.status === 403 || response.status === 429) && /rate limit/i.test(text)) {
-          const reset = Number(response.headers.get('x-ratelimit-reset') ?? '')
-          const retryAfter = Number(response.headers.get('retry-after') ?? '')
-          const when = Number.isFinite(reset) && reset > 0
-            ? new Date(reset * 1000).toISOString()
-            : (Number.isFinite(retryAfter) && retryAfter > 0 ? new Date(Date.now() + retryAfter * 1000).toISOString() : 'later')
+        const when = rateLimitTimeFrom(response, text)
+        if (when !== null) {
+          const until = when === 'later' ? Date.now() + 60_000 : Date.parse(when)
+          if (Number.isFinite(until)) this.rateLimitUntil = Math.max(this.rateLimitUntil, until)
+          if (cached !== undefined) return cached.releases
           throw new Error(`GitHub API rate limit reached; next request should work after ${when}`)
         }
         throw new Error(`Request failed with HTTP ${response.status}: ${text.slice(0, 240)}`)
@@ -686,6 +793,7 @@ class IntelUpdater {
     } catch (error) {
       state.pluginLastCheckResult = 'error'
       state.pluginLastCheckError = errorText(error)
+      if (this.rateLimitUntil > Date.now()) this.scheduleRateLimitRetry()
       await this.writeState(state).catch(() => {})
       throw error
     }
@@ -717,6 +825,10 @@ class IntelUpdater {
     if (this.disabled || this.settings.pluginAutoUpdate !== true) return false
     if (this.pluginUpdating) return false
     if (this.runningPluginCheck !== null) return false
+    if (Date.now() < this.rateLimitUntil) {
+      await this.log(`automatic plugin update check deferred: GitHub API rate limit cools down until ${new Date(this.rateLimitUntil).toISOString()}`)
+      return false
+    }
     try {
       const message = await this.checkPluginUpdate()
       await this.log(`automatic plugin update check finished: ${message}`)
@@ -824,25 +936,35 @@ class IntelUpdater {
     } catch {
       // A missing or unreadable cache falls back to a full request.
     }
+    if (Date.now() < this.rateLimitUntil) {
+      if (cached !== undefined) return cached.releases
+      throw new Error(`GitHub API rate limit reached; next request should work after ${new Date(this.rateLimitUntil).toISOString()}`)
+    }
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(new Error('Request timed out')), 30_000)
     try {
+      const token = await resolveGithubToken()
       const headers = {
         'User-Agent': USER_AGENT,
         Accept: 'application/vnd.github+json, */*',
         'Accept-Encoding': 'identity',
+        ...githubApiHeaders(token),
         ...(cached === undefined ? {} : { 'If-None-Match': cached.etag }),
       }
-      const response = await fetch(url, { redirect: 'follow', signal: controller.signal, headers })
+      let response = await fetch(url, { redirect: 'follow', signal: controller.signal, headers })
+      if (response.status === 401 && token !== null && token !== undefined) {
+        const anonymousHeaders = { ...headers }
+        delete anonymousHeaders.Authorization
+        response = await fetch(url, { redirect: 'follow', signal: controller.signal, headers: anonymousHeaders })
+      }
       if (response.status === 304 && cached !== undefined) return cached.releases
       const text = await response.text()
       if (!response.ok) {
-        if ((response.status === 403 || response.status === 429) && /rate limit/i.test(text)) {
-          const reset = Number(response.headers.get('x-ratelimit-reset') ?? '')
-          const retryAfter = Number(response.headers.get('retry-after') ?? '')
-          const when = Number.isFinite(reset) && reset > 0
-            ? new Date(reset * 1000).toISOString()
-            : (Number.isFinite(retryAfter) && retryAfter > 0 ? new Date(Date.now() + retryAfter * 1000).toISOString() : 'later')
+        const when = rateLimitTimeFrom(response, text)
+        if (when !== null) {
+          const until = when === 'later' ? Date.now() + 60_000 : Date.parse(when)
+          if (Number.isFinite(until)) this.rateLimitUntil = Math.max(this.rateLimitUntil, until)
+          if (cached !== undefined) return cached.releases
           throw new Error(`GitHub API rate limit reached; next request should work after ${when}`)
         }
         throw new Error(`Request failed with HTTP ${response.status}: ${text.slice(0, 240)}`)
@@ -1580,6 +1702,7 @@ class IntelUpdater {
     } catch (error) {
       state.lastCheckResult = 'error'
       state.lastCheckError = errorText(error)
+      if (this.rateLimitUntil > Date.now()) this.scheduleRateLimitRetry()
       await this.writeState(state).catch(() => {})
       await this.log(`check failed: ${state.lastCheckError}`)
       throw error
@@ -1756,8 +1879,23 @@ class IntelUpdater {
     else void running.then(run, run)
   }
 
+  scheduleRateLimitRetry() {
+    if (!(this.rateLimitUntil > Date.now())) return
+    const delay = Math.min(CHECKER_INTERVAL_LIMIT_MS, Math.max(1000, this.rateLimitUntil - Date.now() + 2000))
+    if (this.rateLimitRetryTimer !== undefined) clearTimeout(this.rateLimitRetryTimer)
+    this.rateLimitRetryTimer = setTimeout(() => {
+      this.rateLimitRetryTimer = undefined
+      void this.check('interval').catch(() => {})
+    }, delay)
+    if (typeof this.rateLimitRetryTimer.unref === 'function') this.rateLimitRetryTimer.unref()
+  }
+
   check(trigger = 'manual') {
     if (this.runningCheck !== null) return this.runningCheck
+    if (trigger !== 'manual' && Date.now() < this.rateLimitUntil) {
+      void this.log(`automatic ${trigger} check deferred: GitHub API rate limit cools down until ${new Date(this.rateLimitUntil).toISOString()}`)
+      return Promise.resolve(`GitHub API rate limit reached; next request should work after ${new Date(this.rateLimitUntil).toISOString()}`)
+    }
     const running = this.runCheck(trigger).finally(() => {
       this.runningCheck = null
     })

@@ -17,7 +17,7 @@ While enabled, this plugin checks GitHub Releases in `zzyyhshs/deepseek-harness`
 
 ## 更新流程
 
-1. 插件启用后延迟 `startupDelaySeconds`（默认 20 秒）做首次检查，之后每 `checkIntervalMinutes`（默认 60 分钟）检查一次。Release 列表使用 ETag 条件请求，减少匿名 GitHub API 配额消耗。
+1. 插件启用后延迟 `startupDelaySeconds`（默认 20 秒）做首次检查，之后每 `checkIntervalMinutes`（默认 60 分钟）检查一次。Release 列表使用 ETag 条件请求；插件优先使用环境变量 `GITHUB_TOKEN`/`GH_TOKEN`，或本机 `gh auth token`（认证后限额为每小时 5000 次，匿名仅 60 次）。
 2. 只选择带 `deepseek-harness-<version>-mac-x64-unsigned.dmg`、`SHA256SUMS.txt` 和 `source.json` 的完整 Release，并要求 `source.json` 是 `darwin` / `x64` 且版本匹配。`useAlpha` 关闭时只接受正式版（版本号没有 `alpha`/`beta`/`rc` 等预发布后缀，且 GitHub Release 未标记为 prerelease）；开启时不跳过预发布版本。
 3. 发现比磁盘版本更新的 Release 后，自动下载到缓存并校验 SHA-256、应用版本、bundle ID 和 x86_64 架构。**不会自动安装或替换当前应用。**
 4. 下载校验通过后，插件自动启动准备助手：把新应用复制到当前应用旁的隐藏目录 `.DSH-Update-<version>.app` 并再次校验。这个步骤只准备副本，不会替换 `/Applications/DeepSeek Harness.app`。准备完成后，左下角出现“更新”按钮。
@@ -118,7 +118,7 @@ GitHub Actions 工作流在真实 DSH 运行时冒烟检查通过后，会通过
 - 重新打开 DSH 时，助手会清除从当前 Host 环境继承的 `ELECTRON_RUN_AS_NODE` 等启动变量，避免新应用以 Node 模式启动后立刻退出；并会在日志中记录 `open` 的结果。
 - 需要当前用户对 `DeepSeek Harness.app` 及其父目录有写权限；否则准备或替换会记录失败，当前应用保持不变。
 - 更新包由仓库发布者构建并上传，**没有 Developer ID 签名、未公证**。校验和只能证明下载内容与该 Release 一致；请只使用你信任的仓库。下载请求会访问 GitHub API 和 GitHub Release 资产。
-- 匿名 GitHub API 有速率限制（共享 IP 下可能遇到）；插件会在状态中显示可重试时间。
+- GitHub API 有速率限制：匿名请求每小时仅 60 次（共享 IP 下更容易耗尽），认证后为 5000 次/小时。插件会在遇到限流时记录可重试时间，并在冷却期内直接使用本地 Release 缓存，不再重复发出会失败的请求；自动检查会跳过冷却期，手动“检查更新”仍会立即尝试。若长时间频繁限流，请配置 `GITHUB_TOKEN`（或 `GH_TOKEN`）环境变量，或保证 `gh auth token` 可用。
 
 ## 智能体工具
 
