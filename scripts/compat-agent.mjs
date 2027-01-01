@@ -107,14 +107,14 @@ function extractJson(text) {
 
 function modelCandidates(explicit) {
   const list = explicit ? [explicit] : []
-  for (const candidate of ['openai/gpt-4o-mini', 'openai/gpt-4.1-mini', 'openai/gpt-4o']) {
-    if (!list.includes(candidate)) list.push(candidate)
-  }
+  if (process.env.AI_MODEL && !list.includes(process.env.AI_MODEL)) list.push(process.env.AI_MODEL)
+  if (list.length === 0) list.push('gpt-4o-mini')
   return list
 }
 
 async function requestModelFix({ token, model, prompt, fetchImpl }) {
-  const url = process.env.MODELS_API_URL || 'https://models.github.ai/inference/chat/completions'
+  const url = process.env.AI_API_URL || process.env.MODELS_API_URL || ''
+  if (url === '') throw new Error('AI_API_URL is not configured; AI repair is unavailable')
   const candidates = modelCandidates(model)
   let lastError = null
   for (const candidate of candidates) {
@@ -237,7 +237,14 @@ export async function runCompatAgent(options) {
 
   let aiSummary = ''
   let modelUsed = null
-  const aiAllowed = options.aiEnabled !== false && typeof options.token === 'string' && options.token !== ''
+  const hasEndpoint = typeof (process.env.AI_API_URL || process.env.MODELS_API_URL) === 'string' && (process.env.AI_API_URL || process.env.MODELS_API_URL) !== ''
+  const aiAllowed = options.aiEnabled !== false && typeof options.token === 'string' && options.token !== '' && (options.aiEndpoint !== undefined || hasEndpoint)
+  let aiSkippedReason = null
+  if (options.aiEnabled !== false && !aiAllowed) {
+    aiSkippedReason = typeof options.token !== 'string' || options.token === ''
+      ? 'AI API key is not configured'
+      : 'AI_API_URL is not configured'
+  }
   let attempts = 0
   while (!compatibility.ok && aiAllowed && attempts < 2) {
     attempts += 1
@@ -275,7 +282,7 @@ export async function runCompatAgent(options) {
 
   if (!compatibility.ok) {
     if (attempts > 0 || rangeWidened) await restore()
-    return { status: 'failed', dshVersion, compatibility, attempts, aiSummary, modelUsed }
+    return { status: 'failed', dshVersion, compatibility, attempts, aiSummary, modelUsed, aiSkippedReason }
   }
 
   // Re-evaluate the range after any AI edits; keep it covering the target.
@@ -350,7 +357,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     process.stderr.write('usage: node scripts/compat-agent.mjs --dsh-version <version> [--dsh-bin <path>] [--model <id>] [--notes <path>]\n')
     process.exit(2)
   }
-  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || ''
+  const token = process.env.AI_API_KEY || process.env.OPENAI_API_KEY || process.env.MODELS_API_KEY || ''
   const resultPath = process.env.AGENT_RESULT_PATH || process.env.RESULT_PATH || ''
   const run = runCompatAgent({
     repoDir: process.cwd(),
