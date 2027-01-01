@@ -103,7 +103,7 @@ jobs:
         id: check
         env:
           DSH_VERSION: ${{ steps.dsh.outputs.version }}
-          PLUGIN_DIR: ${{ steps.simulate.outputs.sim_dir || '.' }}
+          PLUGIN_DIR: ${{ steps.simulate.outputs.sim_dir || github.workspace }}
         run: |
           set -euo pipefail
           node - <<'NODE' > /tmp/check.json
@@ -170,7 +170,7 @@ jobs:
         env:
           DSH_VERSION: ${{ steps.dsh.outputs.version }}
           DSH_BIN: ${{ steps.install-dsh.outputs.dsh_bin }}
-          PLUGIN_DIR: ${{ steps.simulate.outputs.sim_dir || '.' }}
+          PLUGIN_DIR: ${{ steps.simulate.outputs.sim_dir || github.workspace }}
         run: |
           set -euo pipefail
           node - <<'NODE' > /tmp/smoke.json

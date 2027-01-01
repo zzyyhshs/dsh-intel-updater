@@ -10,7 +10,7 @@
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
 /** Minimal SemVer parser; matches lib.js parseVersion. */
 export function parseVersion(value) {
@@ -112,7 +112,8 @@ export function satisfiesRange(version, range) {
  * @param {{ dshBin: string, pluginDir: string, dshVersion: string, profileName?: string }} options
  */
 export function smokeCheckWithDsh(options) {
-  const { dshBin, pluginDir, dshVersion } = options
+  const { dshBin, dshVersion } = options
+  const pluginDir = resolve(options.pluginDir)
   const profileName = options.profileName ?? 'compat'
   const root = mkdtempSync(join(tmpdir(), 'dsh-compat-'))
   try {
