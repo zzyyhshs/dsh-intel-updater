@@ -263,14 +263,25 @@ jobs:
 
       - name: Report result
         if: always()
+        env:
+          R_DSH_VERSION: ${{ steps.dsh.outputs.version }}
+          R_RANGE: ${{ steps.check.outputs.range }}
+          R_CHECK_OK: ${{ steps.check.outputs.ok }}
+          R_SMOKE_OK: ${{ steps.smoke.outputs.smoke_ok }}
+          R_AGENT_STATUS: ${{ steps.agent.outputs.status }}
+          R_OLD_VERSION: ${{ steps.agent.outputs.old_version }}
+          R_NEW_VERSION: ${{ steps.agent.outputs.new_version }}
+          R_MODEL: ${{ steps.agent.outputs.model }}
+          R_AI_SUMMARY: ${{ steps.agent.outputs.ai_summary }}
+        shell: bash
         run: |
           {
-            echo "## DSH compatibility"
-            echo "- DSH version: ${{ steps.dsh.outputs.version }}"
-            echo "- Static range check: ${{ steps.check.outputs.range }} (${{ steps.check.outputs.ok }})"
-            echo "- Runtime smoke ok: ${{ steps.smoke.outputs.smoke_ok }}"
-            echo "- Agent status: ${{ steps.agent.outputs.status }}"
-            echo "- Plugin version: ${{ steps.agent.outputs.old_version }} -> ${{ steps.agent.outputs.new_version }}"
-            echo "- Model: ${{ steps.agent.outputs.model }}"
-            echo "- AI summary: ${{ steps.agent.outputs.ai_summary }}"
+            printf '## DSH compatibility\n'
+            printf -- '- DSH version: %s\n' "$R_DSH_VERSION"
+            printf -- '- Static range check: %s (%s)\n' "$R_RANGE" "$R_CHECK_OK"
+            printf -- '- Runtime smoke ok: %s\n' "$R_SMOKE_OK"
+            printf -- '- Agent status: %s\n' "$R_AGENT_STATUS"
+            printf -- '- Plugin version: %s -> %s\n' "$R_OLD_VERSION" "$R_NEW_VERSION"
+            printf -- '- Model: %s\n' "$R_MODEL"
+            printf -- '- AI summary: %s\n' "$R_AI_SUMMARY"
           } >> "$GITHUB_STEP_SUMMARY"
