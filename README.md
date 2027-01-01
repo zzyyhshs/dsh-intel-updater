@@ -44,7 +44,7 @@ While enabled, this plugin checks GitHub Releases in `zzyyhshs/deepseek-harness`
 
 - `scripts/latest-dsh.mjs`：读取 DSH 仓库最新 Intel Mac Release 的 `source.json` 版本。
 - `scripts/compat-check.mjs`：SemVer 范围判断与真实 DSH `--dump-config-schema` 冒烟检查。
-- `scripts/compat-agent.mjs`：兼容性判定、范围扩展、GitHub Models 修复、静态校验、回滚与发布说明生成。
+- `scripts/compat-agent.mjs`：兼容性判定、范围扩展、OpenAI 兼容模型接口修复、静态校验、回滚与发布说明生成。
 
 ## 配置
 

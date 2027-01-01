@@ -6,8 +6,9 @@
  *   1. checks the plugin's `engines.dsh` range and (when a DSH CLI is
  *      available) runs the real DSH runtime against the plugin;
  *   2. if the range excludes the new DSH version, widens it deterministically;
- *   3. if the real runtime still rejects the plugin, asks GitHub Models for a
- *      complete-file fix, applies it, validates and retries (up to 2 attempts);
+ *   3. if the real runtime still rejects the plugin, asks an OpenAI-compatible
+ *      chat completions endpoint for a complete-file fix, applies it, validates
+ *      and retries (up to 2 attempts);
  *   4. bumps the plugin version, updates USER_AGENT and writes release notes.
  *
  * The workflow commits the result, pushes a tag and creates the GitHub
@@ -156,7 +157,7 @@ async function requestModelFix({ token, model, prompt, fetchImpl }) {
       lastError = error instanceof Error ? error : new Error(String(error))
     }
   }
-  throw lastError ?? new Error('No GitHub Models model was available')
+  throw lastError ?? new Error('No AI model was available')
 }
 
 function buildPrompt({ repoDir, dshVersion, failure, attempt, previousError, filesToInclude }) {
@@ -330,7 +331,7 @@ export function releaseNotes({ oldVersion, newVersion, dshVersion, range, aiSumm
   ]
   if (attempts > 0) {
     lines.push('', '### Automated compatibility fix', '', aiSummary || 'Updated plugin code for the new DSH runtime.')
-    if (modelUsed) lines.push('', `Fix proposed with GitHub Models (\`${modelUsed}\`) and validated with DSH's schema smoke check.`)
+    if (modelUsed) lines.push('', `Fix proposed with an AI model (\`${modelUsed}\`) and validated with DSH's schema smoke check.`)
   } else {
     lines.push('', '### Compatibility', '', 'Widened the DSH version range after validating the plugin against the new runtime.')
   }
