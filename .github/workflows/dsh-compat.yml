@@ -91,6 +91,7 @@ jobs:
         continue-on-error: true
         env:
           DSH_VERSION: ${{ steps.dsh.outputs.version }}
+          DSH_COMMIT: ${{ steps.dsh.outputs.commit }}
           CACHE_HIT: ${{ steps.cache-dsh.outputs.cache-hit }}
         run: |
           set -euo pipefail
@@ -98,7 +99,30 @@ jobs:
             mkdir -p /tmp/dsh-runtime
             cd /tmp/dsh-runtime
             npm init -y >/dev/null
-            npm install --no-audit --no-fund --ignore-scripts --registry=https://registry.npmjs.org "@deepseek-ai/dsh@${DSH_VERSION}"
+            if npm install --no-audit --no-fund --ignore-scripts --registry=https://registry.npmjs.org "@deepseek-ai/dsh@${DSH_VERSION}"; then
+              :
+            elif [ -n "${DSH_COMMIT:-}" ]; then
+              echo "npm package for DSH ${DSH_VERSION} is unavailable; building @deepseek-ai/dsh from upstream source ${DSH_COMMIT}"
+              cd /tmp
+              rm -rf dsh-source
+              git init dsh-source
+              cd dsh-source
+              git remote add origin https://github.com/deepseek-ai/deepseek-harness.git
+              git fetch --depth 1 origin "$DSH_COMMIT"
+              git checkout --detach FETCH_HEAD
+              corepack enable >/dev/null 2>&1 || true
+              corepack prepare pnpm@10 --activate >/dev/null 2>&1 || true
+              pnpm install --frozen-lockfile --ignore-scripts
+              pnpm run build
+              DSH_BIN=/tmp/dsh-source/apps/cli/lib/bin.js
+              test -f "$DSH_BIN"
+              node "$DSH_BIN" --version || true
+              echo "dsh_bin=$DSH_BIN" >> "$GITHUB_OUTPUT"
+              exit 0
+            else
+              echo "npm package for DSH ${DSH_VERSION} is unavailable and no source commit was resolved"
+              exit 1
+            fi
           fi
           DSH_BIN=/tmp/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js
           test -f "$DSH_BIN"
