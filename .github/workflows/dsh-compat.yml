@@ -23,6 +23,11 @@ on:
         required: false
         default: false
         type: boolean
+      probe_models:
+        description: 'Call GitHub Models once with GITHUB_TOKEN to verify cloud inference access'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -49,6 +54,15 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '24'
+
+      - name: Probe GitHub Models access
+        if: inputs.probe_models == true
+        id: models-probe
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node scripts/probe-models.mjs --model openai/gpt-4o-mini | tee /tmp/models-probe.log
 
       - name: Resolve target DSH version
         id: dsh
