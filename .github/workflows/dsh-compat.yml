@@ -24,6 +24,11 @@ on:
         required: false
         default: false
         type: boolean
+      probe_ai:
+        description: 'Call the configured AI endpoint once to verify credentials before running compatibility checks'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -49,6 +54,17 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '24'
+
+      - name: Probe AI endpoint
+        if: inputs.probe_ai == true
+        id: ai-probe
+        env:
+          AI_API_URL: ${{ vars.AI_API_URL || secrets.AI_API_URL }}
+          AI_API_KEY: ${{ secrets.AI_API_KEY || secrets.OPENAI_API_KEY }}
+          AI_MODEL: ${{ vars.AI_MODEL || secrets.AI_MODEL }}
+        run: |
+          set -euo pipefail
+          node scripts/probe-ai.mjs
 
       - name: Resolve target DSH version
         id: dsh
