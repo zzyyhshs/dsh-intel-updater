@@ -757,7 +757,7 @@ window.__ModuleLoader__.load({
             disabled = true
             title = t('checkingDetail')
           } else if (preparing) {
-            label = preparePercent === null ? t('preparingUpdate') : `${t('preparingUpdate')} ${preparePercent}%`
+            label = t('preparingUpdate')
             disabled = true
             title = t('preparingDetail', { version })
           } else if (ready) {
@@ -891,7 +891,7 @@ window.__ModuleLoader__.load({
             detail = t('checkingDetail')
             disabled = true
           } else if (phase === 'preparing') {
-            label = preparePercent === null ? t('preparingUpdate') : `${t('preparingUpdate')} ${preparePercent}%`
+            label = t('preparingUpdate')
             detail = t('preparingDetail', { version })
             disabled = true
           } else if (phase === 'error') {
