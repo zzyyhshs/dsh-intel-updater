@@ -341,6 +341,7 @@ class IntelUpdater {
     this.backupsDir = join(this.cacheDir, 'backups')
     this.logPath = join(this.cacheDir, 'update.log')
     this.lastApplyPath = join(this.cacheDir, 'last-apply.log')
+    this.prepareProgressPath = join(this.cacheDir, 'prepare-progress.json')
     this.releasesCachePath = join(this.cacheDir, 'releases-cache.json')
     this.pluginReleasesCachePath = join(this.cacheDir, 'plugin-releases-cache.json')
     this.pluginDownloadsDir = join(this.cacheDir, 'plugin-downloads')
@@ -445,6 +446,21 @@ class IntelUpdater {
     try {
       const text = (await readFile(this.lastApplyPath, 'utf8')).trim()
       return text === '' ? null : text.split('\n').at(-1)
+    } catch {
+      return null
+    }
+  }
+
+  async readPrepareProgress() {
+    try {
+      const parsed = JSON.parse(await readFile(this.prepareProgressPath, 'utf8'))
+      if (parsed === null || typeof parsed !== 'object') return null
+      const percent = Number(parsed.percent)
+      if (!Number.isFinite(percent) || percent < 0 || percent > 100) return null
+      return {
+        percent: Math.round(percent),
+        stage: typeof parsed.stage === 'string' && parsed.stage !== '' ? parsed.stage : null,
+      }
     } catch {
       return null
     }
@@ -1167,6 +1183,7 @@ class IntelUpdater {
 
   async stopPreparation(state, removePrepared = true) {
     const pid = Number(state.preparePid)
+    await rm(this.prepareProgressPath, { force: true }).catch(() => {})
     if (isHelperAlive(pid)) {
       try {
         process.kill(pid, 'SIGTERM')
@@ -1221,6 +1238,7 @@ class IntelUpdater {
     }
     const appPath = this.requireAppPath()
     await stat(this.helperPath)
+    await rm(this.prepareProgressPath, { force: true }).catch(() => {})
     const environment = {
       ...process.env,
       HELPER_MODE: 'prepare',
@@ -1458,6 +1476,7 @@ class IntelUpdater {
     const includePrerelease = policy.includePrerelease === true
     const helperRunning = state.helperPid !== null && isHelperAlive(Number(state.helperPid))
     const prepareRunning = state.preparePid !== null && isHelperAlive(Number(state.preparePid))
+    const prepareProgress = prepareRunning ? await this.readPrepareProgress() : null
     const stagedFileExists = state.stagedVersion !== null && state.stagedDmgPath !== null && await fileExists(state.stagedDmgPath)
     const stagedVersion = stagedFileExists ? state.stagedVersion : null
     const stagedAllowed = stagedVersion !== null && (includePrerelease || !isPrereleaseVersion(stagedVersion))
@@ -1509,6 +1528,8 @@ class IntelUpdater {
       helperRunning,
       preparePid: prepareRunning ? state.preparePid : null,
       prepareRunning,
+      prepareProgress: prepareProgress === null ? null : prepareProgress.percent,
+      prepareStage: prepareProgress === null ? null : prepareProgress.stage,
       preparedVersion: prepared ? stagedVersion : null,
       preparingUpdate,
       pendingRestartVersion: pendingRestart,
@@ -1567,7 +1588,8 @@ class IntelUpdater {
     if (status.helperRunning) {
       lines.push(`Update installation: requested for ${status.stagedVersion ?? 'the downloaded update'}; helper pid ${status.helperPid} is installing it${status.relaunchAfterInstall ? ' and will reopen DSH' : ''}.`)
     } else if (status.preparingUpdate) {
-      lines.push(`Update preparation: ${status.stagedVersion} is downloaded; the replacement is being prepared${status.preparePid === null ? '' : ` (helper pid ${status.preparePid})`}. The action button will appear in Settings > General > Version and updates when it is ready.`)
+      const progress = typeof status.prepareProgress === 'number' ? ` (${status.prepareProgress}%)` : ''
+      lines.push(`Update preparation: ${status.stagedVersion} is downloaded; the replacement is being prepared${progress}${status.preparePid === null ? '' : ` (helper pid ${status.preparePid})`}. The action button will appear in Settings > General > Version and updates when it is ready.`)
     } else if (status.updateReady) {
       lines.push(`Update ready: ${status.stagedVersion} is prepared; click Install and Restart in Settings > General > Version and updates to ${status.relaunchAfterInstall ? 'quit and restart DSH immediately' : 'start installation'}.`)
     }

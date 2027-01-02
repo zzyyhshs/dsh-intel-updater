@@ -35,12 +35,14 @@ BACKUP_DIR="$CACHE_DIR/backups"
 FINAL_STAGE_DIR="$PARENT_DIR/.DSH-Update-$EXPECTED_VERSION.app"
 TEMP_STAGE_DIR="$PARENT_DIR/.DSH-Update-$EXPECTED_VERSION-p$$.app"
 OLD_DIR="$PARENT_DIR/.DSH-Update-old-$EXPECTED_VERSION-p$$.app"
+PROGRESS_FILE="$CACHE_DIR/prepare-progress.json"
 MOUNT_POINT=""
 MOUNTED=0
 PREPARED=0
 INSTALLED=0
 ORIG_MOVED=0
 REQUESTED_QUIT=0
+COPY_PID=""
 
 /bin/mkdir -p "$CACHE_DIR" "$BACKUP_DIR" 2>/dev/null || true
 
@@ -50,6 +52,13 @@ log() {
 
 write_result() {
   printf '%s %s\n' "$(/bin/date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*" > "$RESULT_FILE" 2>/dev/null || true
+}
+
+# The Host reads this file while the preparation helper is alive to drive the
+# sidebar progress ring. Percent is an integer from 0 to 100.
+write_progress() {
+  printf '{"percent":%s,"stage":"%s"}\n' "$1" "$2" > "$PROGRESS_FILE.tmp.$$" 2>/dev/null \
+    && /bin/mv -f "$PROGRESS_FILE.tmp.$$" "$PROGRESS_FILE" 2>/dev/null || true
 }
 
 detach_mount() {
@@ -135,7 +144,11 @@ wait_for_launch() {
 }
 
 cleanup() {
+  if [ -n "$COPY_PID" ] && kill -0 "$COPY_PID" 2>/dev/null; then
+    kill "$COPY_PID" 2>/dev/null || true
+  fi
   detach_mount
+  /bin/rm -f "$PROGRESS_FILE" "$PROGRESS_FILE.tmp.$$" 2>/dev/null || true
   if [ "$PREPARED" != "1" ] && [ -e "$TEMP_STAGE_DIR" ]; then
     /bin/rm -rf "$TEMP_STAGE_DIR" 2>/dev/null || true
   fi
@@ -147,6 +160,9 @@ cleanup() {
 }
 
 trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 fail() {
   log "ERROR: $*"
@@ -191,12 +207,14 @@ if [ "$HELPER_MODE" = "prepare" ]; then
     fail "expected DMG checksum is missing"
   fi
 
+  write_progress 1 "verify-dmg"
   # Verify the cached DMG again immediately before using it.
   actual_sha="$(/usr/bin/shasum -a 256 "$DMG_PATH" 2>/dev/null | /usr/bin/awk '{print $1}')"
   if [ "$actual_sha" != "$EXPECTED_SHA256" ]; then
     fail "staged DMG checksum mismatch"
   fi
 
+  write_progress 3 "mount"
   # Prepare a complete replacement next to the installed app while DSH still runs.
   MOUNT_POINT="$(/usr/bin/mktemp -d "$CACHE_DIR/mount.XXXXXX")" || fail "cannot create DMG mount directory"
   if ! /usr/bin/hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$MOUNT_POINT" "$DMG_PATH" >/dev/null 2>&1; then
@@ -207,20 +225,45 @@ if [ "$HELPER_MODE" = "prepare" ]; then
   if [ ! -d "$SRC_APP" ]; then
     fail "DeepSeek Harness.app is missing inside the DMG"
   fi
+  write_progress 6 "validate-source"
   check_app "$SRC_APP" 1
 
+  write_progress 16 "copy"
   # The final directory is the readiness signal observed by the plugin.
   /bin/rm -rf "$FINAL_STAGE_DIR" "$TEMP_STAGE_DIR" 2>/dev/null || true
-  if ! /usr/bin/ditto "$SRC_APP" "$TEMP_STAGE_DIR"; then
+  total_kb="$(/usr/bin/du -sk "$SRC_APP" 2>/dev/null | /usr/bin/awk '{print $1}')"
+  case "$total_kb" in ''|*[!0-9]*) total_kb=0 ;; esac
+  /usr/bin/ditto "$SRC_APP" "$TEMP_STAGE_DIR" &
+  COPY_PID=$!
+  last_percent=16
+  while kill -0 "$COPY_PID" 2>/dev/null; do
+    if [ "$total_kb" -gt 0 ]; then
+      copied_kb="$(/usr/bin/du -sk "$TEMP_STAGE_DIR" 2>/dev/null | /usr/bin/awk '{print $1}')"
+      case "$copied_kb" in ''|*[!0-9]*) copied_kb=0 ;; esac
+      percent=$((16 + (copied_kb * 70) / total_kb))
+      if [ "$percent" -gt 86 ]; then percent=86; fi
+      if [ "$percent" -gt "$last_percent" ]; then
+        last_percent="$percent"
+        write_progress "$percent" "copy"
+      fi
+    fi
+    /bin/sleep 0.5
+  done
+  if ! wait "$COPY_PID"; then
+    COPY_PID=""
     fail "cannot copy the new app next to the installed app (is $PARENT_DIR writable?)"
   fi
+  COPY_PID=""
+  write_progress 86 "validate-copy"
   check_app "$TEMP_STAGE_DIR" 1
+  write_progress 95 "publish"
   detach_mount
   /bin/rm -rf "$FINAL_STAGE_DIR" 2>/dev/null || true
   if ! /bin/mv "$TEMP_STAGE_DIR" "$FINAL_STAGE_DIR"; then
     fail "cannot publish the prepared app at $FINAL_STAGE_DIR"
   fi
   PREPARED=1
+  write_progress 100 "done"
   log "prepared at $FINAL_STAGE_DIR; waiting for the user to click Update"
   write_result "prepared $EXPECTED_VERSION"
   exit 0

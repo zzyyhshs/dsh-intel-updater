@@ -410,6 +410,9 @@ window.__ModuleLoader__.load({
       .dsi-indicator-spin {
         animation: dsi-spin 1s linear infinite;
       }
+      .dsi-indicator-progress-circle {
+        transition: stroke-dashoffset 0.4s linear;
+      }
       .dsi-tooltip {
         position: absolute;
         right: 0;
@@ -458,6 +461,9 @@ window.__ModuleLoader__.load({
         .dsi-indicator-spin {
           animation: none;
         }
+        .dsi-indicator-progress-circle {
+          transition: none;
+        }
         .dsi-tooltip {
           transition: none;
         }
@@ -488,6 +494,24 @@ window.__ModuleLoader__.load({
       },
       h('circle', { cx: '8', cy: '8', r: '5.5', stroke: 'currentColor', strokeOpacity: '0.25', strokeWidth: '1.5' }),
       h('path', { d: 'M8 2.5a5.5 5.5 0 0 1 5.5 5.5', stroke: 'currentColor', strokeWidth: '1.5', strokeLinecap: 'round' }))
+    }
+
+    function ProgressRingIcon({ size = 14, percent = 0 }) {
+      const clamped = Math.max(0, Math.min(100, Number(percent) || 0))
+      const radius = 5.5
+      const circumference = 2 * Math.PI * radius
+      const offset = circumference * (1 - clamped / 100)
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true,
+        style: { transform: 'rotate(-90deg)' },
+      },
+      h('circle', { cx: 8, cy: 8, r: radius, stroke: 'currentColor', strokeOpacity: '0.25', strokeWidth: '1.5' }),
+      h('circle', {
+        cx: 8, cy: 8, r: radius, stroke: 'currentColor', strokeWidth: '1.5', strokeLinecap: 'round',
+        strokeDasharray: `${circumference}`,
+        strokeDashoffset: `${offset}`,
+        className: 'dsi-indicator-progress-circle',
+      }))
     }
 
     function findAccountRow() {
@@ -535,6 +559,7 @@ window.__ModuleLoader__.load({
       const listeners = new Set()
       let active = false
       let timer = null
+      let progressTimer = null
       let sequence = 0
       let channelSubscription = null
       const emit = () => { for (const listener of [...listeners]) listener() }
@@ -609,6 +634,13 @@ window.__ModuleLoader__.load({
           timer = window.setInterval(() => {
             if (!document.hidden) void refresh()
           }, 5000)
+          progressTimer = window.setInterval(() => {
+            const current = snapshot.status
+            if (!document.hidden && current !== null
+              && (current.preparingUpdate === true || current.prepareRunning === true || current.helperRunning === true)) {
+              void refresh()
+            }
+          }, 1000)
           const bridge = window.dshDesktop?.protocolVersion === 1 ? window.dshDesktop.updates?.channels : undefined
           if (bridge !== undefined && typeof bridge.get === 'function') {
             channelBridge = bridge
@@ -630,6 +662,10 @@ window.__ModuleLoader__.load({
           if (timer !== null) {
             window.clearInterval(timer)
             timer = null
+          }
+          if (progressTimer !== null) {
+            window.clearInterval(progressTimer)
+            progressTimer = null
           }
           if (channelBridge !== null && channelSubscription !== null) {
             try { channelSubscription() } catch { /* ignore */ }
@@ -707,6 +743,7 @@ window.__ModuleLoader__.load({
             : null
           const error = actionError ?? (status?.lastCheckResult === 'error' ? (status.lastCheckError ?? t('checkFailed')) : null)
           const version = status?.stagedVersion ?? status?.latestVersion ?? ''
+          const preparePercent = typeof status?.prepareProgress === 'number' ? status.prepareProgress : null
           let label = t('check')
           let disabled = status === null || busy
           let title = t('check')
@@ -720,7 +757,7 @@ window.__ModuleLoader__.load({
             disabled = true
             title = t('checkingDetail')
           } else if (preparing) {
-            label = t('preparingUpdate')
+            label = preparePercent === null ? t('preparingUpdate') : `${t('preparingUpdate')} ${preparePercent}%`
             disabled = true
             title = t('preparingDetail', { version })
           } else if (ready) {
@@ -748,7 +785,9 @@ window.__ModuleLoader__.load({
                 disabled,
                 title,
                 onClick,
-              }, spinner ? h(SpinnerIcon, { size: 14 }) : null, label)),
+              }, preparing && preparePercent !== null
+                ? h(ProgressRingIcon, { size: 14, percent: preparePercent })
+                : spinner ? h(SpinnerIcon, { size: 14 }) : null, label)),
             h('div', { className: 'dsi-update-meta' },
               h('div', {
                 className: result.error ? 'dsi-check-result dsi-check-result-error' : 'dsi-check-result',
@@ -838,6 +877,7 @@ window.__ModuleLoader__.load({
           else if (status.lastCheckResult === 'error' || snap.errorAction === 'updating' || snap.errorAction === 'checking') phase = 'error'
           if (phase === null) return null
           const version = status.stagedVersion ?? status.latestVersion ?? ''
+          const preparePercent = typeof status.prepareProgress === 'number' ? status.prepareProgress : null
           let label
           let detail
           let errorDot = false
@@ -851,7 +891,7 @@ window.__ModuleLoader__.load({
             detail = t('checkingDetail')
             disabled = true
           } else if (phase === 'preparing') {
-            label = t('preparingUpdate')
+            label = preparePercent === null ? t('preparingUpdate') : `${t('preparingUpdate')} ${preparePercent}%`
             detail = t('preparingDetail', { version })
             disabled = true
           } else if (phase === 'error') {
@@ -866,6 +906,8 @@ window.__ModuleLoader__.load({
           }
           const icon = errorDot
             ? h('span', { className: 'dsi-indicator-error-dot', 'aria-hidden': true })
+            : phase === 'preparing' && preparePercent !== null
+              ? h(ProgressRingIcon, { size: 14, percent: preparePercent })
             : disabled
               ? h(SpinnerIcon, { size: 14 })
               : h(DownloadIcon, { size: 14 })
