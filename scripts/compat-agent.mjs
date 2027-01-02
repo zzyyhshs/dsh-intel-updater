@@ -25,7 +25,7 @@ import { compareVersions, evaluateCompatibility, parseVersion, satisfiesRange } 
 
 export const AI_ALLOWED_FILES = [
   'index.js', 'client.js', 'lib.js', 'cordis.patch.yml',
-  'locale/zh.json', 'locale/en.json', 'README.md', 'apply-update.sh',
+  'locale/zh.json', 'locale/en.json', 'README.md', 'README.en.md', 'apply-update.sh',
 ]
 const MAX_FILE_CHARS = 220_000
 
@@ -260,7 +260,7 @@ function buildPrompt({ repoDir, dshVersion, failure, attempt, previousError, fil
 }
 
 function selectContextFiles(repoDir) {
-  return AI_ALLOWED_FILES.filter((file) => file !== 'README.md' && file !== 'apply-update.sh' && existsSync(join(repoDir, file)))
+  return AI_ALLOWED_FILES.filter((file) => file !== 'README.md' && file !== 'README.en.md' && file !== 'apply-update.sh' && existsSync(join(repoDir, file)))
 }
 
 async function applyModelFiles({ repoDir, files, snapshot }) {
