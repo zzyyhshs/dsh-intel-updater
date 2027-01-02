@@ -42,7 +42,6 @@ const DEFAULT_CONFIG = Object.freeze({
   startupDelaySeconds: 20,
   checkIntervalMinutes: 60,
   relaunchAfterInstall: true,
-  useAlpha: false,
   pluginAutoUpdate: false,
   appPath: '',
 })
@@ -70,7 +69,7 @@ async function resolveSchemaFactory() {
 
 const SchemaFactory = await resolveSchemaFactory()
 
-/** Validated plugin configuration; `useAlpha` and `pluginAutoUpdate` are volatile so switches apply live. */
+/** Validated plugin configuration; `pluginAutoUpdate` is volatile so switches apply live. */
 export const Config = SchemaFactory === null ? undefined : SchemaFactory.object({
   repository: SchemaFactory.string().default(DEFAULT_CONFIG.repository),
   pluginRepository: SchemaFactory.string().default(DEFAULT_CONFIG.pluginRepository),
@@ -78,7 +77,6 @@ export const Config = SchemaFactory === null ? undefined : SchemaFactory.object(
   startupDelaySeconds: SchemaFactory.number().default(DEFAULT_CONFIG.startupDelaySeconds),
   checkIntervalMinutes: SchemaFactory.number().default(DEFAULT_CONFIG.checkIntervalMinutes),
   relaunchAfterInstall: SchemaFactory.boolean().default(DEFAULT_CONFIG.relaunchAfterInstall),
-  useAlpha: SchemaFactory.boolean().default(DEFAULT_CONFIG.useAlpha).volatile(),
   pluginAutoUpdate: SchemaFactory.boolean().default(DEFAULT_CONFIG.pluginAutoUpdate).volatile(),
   appPath: SchemaFactory.string().default(DEFAULT_CONFIG.appPath),
 })
@@ -127,13 +125,63 @@ function resolveSettings(config) {
     startupDelaySeconds: numberValue(input.startupDelaySeconds, DEFAULT_CONFIG.startupDelaySeconds, 0, 3600),
     checkIntervalMinutes: numberValue(input.checkIntervalMinutes, DEFAULT_CONFIG.checkIntervalMinutes, 1, 40320),
     relaunchAfterInstall: boolValue(input.relaunchAfterInstall, DEFAULT_CONFIG.relaunchAfterInstall),
-    get useAlpha() {
-      return readBooleanSetting(input.useAlpha, DEFAULT_CONFIG.useAlpha)
-    },
     get pluginAutoUpdate() {
       return readBooleanSetting(input.pluginAutoUpdate, DEFAULT_CONFIG.pluginAutoUpdate)
     },
     appPath: typeof input.appPath === 'string' ? input.appPath.trim() : '',
+  }
+}
+
+const DESKTOP_SETTINGS_ENV = 'DSH_DESKTOP_SETTINGS_PATH'
+
+/** Resolve the Desktop shell settings document that stores the native update channel. */
+function desktopUpdateSettingsPath() {
+  if (typeof process.env[DESKTOP_SETTINGS_ENV] === 'string' && process.env[DESKTOP_SETTINGS_ENV].trim() !== '') {
+    return resolve(process.env[DESKTOP_SETTINGS_ENV].trim())
+  }
+  const appDir = ['@deepseek-ai', 'dsh-desktop']
+  if (process.platform === 'win32') {
+    const base = typeof process.env.APPDATA === 'string' && process.env.APPDATA !== ''
+      ? process.env.APPDATA
+      : join(homedir(), 'AppData', 'Roaming')
+    return join(base, ...appDir, 'desktop', 'settings.json')
+  }
+  if (process.platform === 'linux') {
+    const base = typeof process.env.XDG_CONFIG_HOME === 'string' && process.env.XDG_CONFIG_HOME !== ''
+      ? process.env.XDG_CONFIG_HOME
+      : join(homedir(), '.config')
+    return join(base, ...appDir, 'desktop', 'settings.json')
+  }
+  return join(homedir(), 'Library', 'Application Support', ...appDir, 'desktop', 'settings.json')
+}
+
+/**
+ * Read the effective native Desktop update channel.
+ * Mirrors Desktop's validation: missing/invalid channel resolves to stable, and nightly
+ * requires a versioned settings document with channelUnlocked=true.
+ * @returns {Promise<{channel:'stable'|'develop'|'nightly',includePrerelease:boolean,error:string|null}>}
+ */
+async function readNativeUpdateChannel() {
+  try {
+    const raw = await readFile(desktopUpdateSettingsPath(), 'utf8')
+    const document = JSON.parse(raw)
+    if (document === null || typeof document !== 'object' || Array.isArray(document)) {
+      throw new Error('invalid Desktop settings document')
+    }
+    const updates = document.updates
+    if (updates !== undefined && (updates === null || typeof updates !== 'object' || Array.isArray(updates))) {
+      throw new Error('invalid Desktop updates settings')
+    }
+    const selected = updates?.channel
+    const channel = selected === 'develop' || selected === 'nightly' || selected === 'stable' ? selected : 'stable'
+    const unlocked = document.version === '1' && updates?.channelUnlocked === true
+    const effective = channel === 'nightly' && !unlocked ? 'stable' : channel
+    return { channel: effective, includePrerelease: effective !== 'stable', error: null }
+  } catch (error) {
+    if (error !== null && typeof error === 'object' && error.code === 'ENOENT') {
+      return { channel: 'stable', includePrerelease: false, error: null }
+    }
+    return { channel: 'stable', includePrerelease: false, error: errorText(error) }
   }
 }
 
@@ -986,16 +1034,20 @@ class IntelUpdater {
     }
   }
 
-  isVersionAllowed(version) {
-    return this.settings.useAlpha === true || !isPrereleaseVersion(version)
+  isVersionAllowed(version, includePrerelease) {
+    return includePrerelease || !isPrereleaseVersion(version)
   }
 
-  candidateAllowed(candidate) {
-    return this.settings.useAlpha === true
+  candidateAllowed(candidate, includePrerelease) {
+    return includePrerelease
       || (!isPrereleaseVersion(candidate.version) && candidate.release.prerelease !== true)
   }
 
-  async findCandidate() {
+  async getReleasePolicy() {
+    return readNativeUpdateChannel()
+  }
+
+  async findCandidate(policy) {
     const releases = await this.fetchReleases()
     if (!Array.isArray(releases)) throw new Error('GitHub release response is not a list')
     const sorted = releases
@@ -1006,9 +1058,10 @@ class IntelUpdater {
         if (versionOrder !== 0) return versionOrder
         return (Date.parse(right.release.published_at ?? '') || 0) - (Date.parse(left.release.published_at ?? '') || 0)
       })
-    const candidates = sorted.filter((candidate) => this.candidateAllowed(candidate))
-    const skipped = this.settings.useAlpha !== true && candidates.length === 0
-      ? (sorted.find((candidate) => !this.candidateAllowed(candidate)) ?? null)
+    const includePrerelease = policy?.includePrerelease === true
+    const candidates = sorted.filter((candidate) => this.candidateAllowed(candidate, includePrerelease))
+    const skipped = !includePrerelease && candidates.length === 0
+      ? (sorted.find((candidate) => !this.candidateAllowed(candidate, includePrerelease)) ?? null)
       : null
     for (const candidate of candidates) {
       try {
@@ -1197,10 +1250,10 @@ class IntelUpdater {
     return true
   }
 
-  async ensureHelper(state, installedVersion) {
+  async ensureHelper(state, installedVersion, policy) {
     if (state.stagedVersion === null) return false
-    if (!this.isVersionAllowed(state.stagedVersion)) {
-      await this.log('not starting helper: prerelease updates are disabled')
+    if (!this.isVersionAllowed(state.stagedVersion, policy.includePrerelease)) {
+      await this.log('not starting helper: prerelease updates are disabled because the native update channel is stable')
       return false
     }
     if (!isNewerVersion(state.stagedVersion, installedVersion)) return false
@@ -1248,8 +1301,8 @@ class IntelUpdater {
     return true
   }
 
-  async dropDisallowedStagedUpdate(state) {
-    if (state.stagedVersion === null || this.isVersionAllowed(state.stagedVersion)) return false
+  async dropDisallowedStagedUpdate(state, policy) {
+    if (state.stagedVersion === null || this.isVersionAllowed(state.stagedVersion, policy.includePrerelease)) return false
     // Do not interrupt an installation that the user already started.
     if (state.helperPid !== null && isHelperAlive(Number(state.helperPid))) return false
     const staged = state.stagedVersion
@@ -1268,19 +1321,20 @@ class IntelUpdater {
     state.lastCheckResult = 'no-stable-release'
     state.lastCheckError = null
     await this.cleanDownloads(null)
-    await this.log(`discarded staged prerelease ${staged} because alpha versions are disabled`)
+    await this.log(`discarded staged prerelease ${staged} because the native update channel is stable`)
     return true
   }
 
-  async reconcileState(state, runtimeVersion, installedVersion) {
+  async reconcileState(state, runtimeVersion, installedVersion, policy = null) {
+    const releasePolicy = policy ?? await this.getReleasePolicy()
     // Once the relaunched app catches up, the restart notice is no longer needed.
     if (state.pendingRestartVersion !== null && !isNewerVersion(state.pendingRestartVersion, runtimeVersion)) {
       state.pendingRestartVersion = null
       state.pendingRestartAt = null
     }
 
-    if (state.stagedVersion !== null && !this.isVersionAllowed(state.stagedVersion)) {
-      await this.dropDisallowedStagedUpdate(state)
+    if (state.stagedVersion !== null && !this.isVersionAllowed(state.stagedVersion, releasePolicy.includePrerelease)) {
+      await this.dropDisallowedStagedUpdate(state, releasePolicy)
     }
 
     if (state.stagedVersion === null) {
@@ -1354,7 +1408,8 @@ class IntelUpdater {
     const state = await this.readState()
     const runtimeVersion = await this.getCurrentVersion()
     const installedVersion = (await this.getDiskVersion()) ?? runtimeVersion
-    await this.reconcileState(state, runtimeVersion, installedVersion)
+    const policy = await this.getReleasePolicy()
+    await this.reconcileState(state, runtimeVersion, installedVersion, policy)
     if (!this.disabled && state.stagedVersion !== null
       && (state.helperPid === null || !isHelperAlive(Number(state.helperPid)))) {
       try {
@@ -1399,12 +1454,13 @@ class IntelUpdater {
         // Keep the recorded state when either version cannot be compared.
       }
     }
-    const useAlpha = this.settings.useAlpha === true
+    const policy = await this.getReleasePolicy()
+    const includePrerelease = policy.includePrerelease === true
     const helperRunning = state.helperPid !== null && isHelperAlive(Number(state.helperPid))
     const prepareRunning = state.preparePid !== null && isHelperAlive(Number(state.preparePid))
     const stagedFileExists = state.stagedVersion !== null && state.stagedDmgPath !== null && await fileExists(state.stagedDmgPath)
     const stagedVersion = stagedFileExists ? state.stagedVersion : null
-    const stagedAllowed = stagedVersion !== null && (useAlpha || !isPrereleaseVersion(stagedVersion))
+    const stagedAllowed = stagedVersion !== null && (includePrerelease || !isPrereleaseVersion(stagedVersion))
     const prepared = stagedAllowed && await this.isPreparedApp(stagedVersion)
     const updateReady = stagedVersion !== null
       && stagedAllowed
@@ -1424,7 +1480,7 @@ class IntelUpdater {
     const latestIsNewer = state.lastCheckResult !== 'no-stable-release'
       && state.latestVersion !== null
       && installedVersion !== null
-      && (useAlpha || !isPrereleaseVersion(state.latestVersion))
+      && (includePrerelease || !isPrereleaseVersion(state.latestVersion))
       && isNewerVersion(state.latestVersion, installedVersion)
     const pluginVersion = await this.readPluginVersion()
     const pluginUpdateAvailable = state.pluginLatestVersion !== null
@@ -1435,7 +1491,9 @@ class IntelUpdater {
       onDiskVersion,
       installedVersion,
       repository: this.settings.repository,
-      useAlpha,
+      updateChannel: policy.channel,
+      includePrerelease,
+      updateChannelError: policy.error,
       lastCheckAt: state.lastCheckAt,
       lastCheckResult: state.lastCheckResult,
       lastCheckError: state.lastCheckError,
@@ -1509,22 +1567,23 @@ class IntelUpdater {
     if (status.helperRunning) {
       lines.push(`Update installation: requested for ${status.stagedVersion ?? 'the downloaded update'}; helper pid ${status.helperPid} is installing it${status.relaunchAfterInstall ? ' and will reopen DSH' : ''}.`)
     } else if (status.preparingUpdate) {
-      lines.push(`Update preparation: ${status.stagedVersion} is downloaded; the replacement is being prepared${status.preparePid === null ? '' : ` (helper pid ${status.preparePid})`}. The update entry will appear in the sidebar when it is ready.`)
+      lines.push(`Update preparation: ${status.stagedVersion} is downloaded; the replacement is being prepared${status.preparePid === null ? '' : ` (helper pid ${status.preparePid})`}. The action button will appear in Settings > General > Version and updates when it is ready.`)
     } else if (status.updateReady) {
-      lines.push(`Update ready: ${status.stagedVersion} is prepared; click the update entry in the DSH sidebar to ${status.relaunchAfterInstall ? 'quit and restart DSH immediately' : 'start installation'}.`)
+      lines.push(`Update ready: ${status.stagedVersion} is prepared; click Install and Restart in Settings > General > Version and updates to ${status.relaunchAfterInstall ? 'quit and restart DSH immediately' : 'start installation'}.`)
     }
     lines.push(
       `Source repository: ${status.repository}`,
       `Auto-check: ${status.checkOnStartup ? 'on at startup' : 'off at startup'}; every ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`,
       `Automatic download: on while the plugin is enabled; updates prepare in the background${status.relaunchAfterInstall ? '; DSH quits and reopens after clicking Update' : ''}`,
-      `Alpha/prerelease updates: ${status.useAlpha ? 'included' : 'skipped (stable releases only)'}`,
+      `Update channel: ${status.updateChannel} (prereleases ${status.includePrerelease ? 'included' : 'skipped'})`,
+      ...(status.updateChannelError === null ? [] : [`Update channel read error: ${status.updateChannelError}`]),
       `Last check: ${status.lastCheckAt ?? 'never'}${status.lastCheckResult === null ? '' : ` (${resultLabels[status.lastCheckResult] ?? status.lastCheckResult})`}${status.lastCheckError === null ? '' : ` - ${status.lastCheckError}`}`,
       `Latest release: ${status.latestVersion ?? 'not checked'}${status.latestTag === null ? '' : ` (${status.latestTag}${status.latestCommit === null ? '' : `, commit ${status.latestCommit.slice(0, 12)}`})`}`,
     )
     if (status.stagedVersion === null && status.pendingRestartVersion === null && !status.helperRunning) {
       lines.push('Staged update: none')
     } else if (status.preparingUpdate) {
-      lines.push(`Staged update: ${status.stagedVersion} is preparing; the sidebar update entry will appear when the replacement is ready.`)
+      lines.push(`Staged update: ${status.stagedVersion} is preparing; the action button will appear when the replacement is ready.`)
     }
     if (status.cancelledVersion !== null) {
       lines.push(`Cancelled version: ${status.cancelledVersion} (automatic retry skipped; intel_updater_check retries it)`)
@@ -1552,8 +1611,10 @@ class IntelUpdater {
     if (!this.supported) throw new Error('The Intel updater only supports macOS x64 (Intel) DSH Desktop builds')
     this.requireAppPath()
     const installedVersion = (await this.getDiskVersion()) ?? runtimeVersion
+    const policy = await this.getReleasePolicy()
+    if (policy.error !== null) await this.log(`native update channel unavailable; assuming stable: ${policy.error}`)
 
-    await this.reconcileState(state, runtimeVersion, installedVersion)
+    await this.reconcileState(state, runtimeVersion, installedVersion, policy)
     if (this.disabled) throw new Error('Update check cancelled because the plugin was disabled')
     if (state.helperPid !== null && isHelperAlive(Number(state.helperPid))) {
       await this.writeState(state)
@@ -1567,7 +1628,7 @@ class IntelUpdater {
     await this.log(`check started (running ${runtimeVersion}; on disk ${installedVersion})`)
 
     try {
-      const { found, skipped } = await this.findCandidate()
+      const { found, skipped } = await this.findCandidate(policy)
       if (this.disabled) throw new Error('Update check cancelled because the plugin was disabled')
       if (found === null) {
         if (skipped !== null) {
@@ -1579,8 +1640,8 @@ class IntelUpdater {
           state.latestPublishedAt = typeof skipped.release.published_at === 'string' ? skipped.release.published_at : null
           state.latestDmgName = skipped.dmg.name
           await this.writeState(state)
-          await this.log(`check finished: no stable release; skipped prerelease ${skipped.version} because alpha versions are disabled`)
-          return `No stable release was found in ${this.settings.repository}; skipped prerelease ${skipped.version} because alpha versions are disabled. Enable "Use Alpha versions" in Settings > General > Version and updates or set useAlpha: true to include prereleases. Installed on disk: ${installedVersion}.`
+          await this.log(`check finished: no stable release; skipped prerelease ${skipped.version} because the native update channel is stable`)
+          return `No stable release was found in ${this.settings.repository}; skipped prerelease ${skipped.version} because the native update channel is stable. Switch Update channel to Development (or Nightly) in Settings > General > Version and updates to include prereleases. Installed on disk: ${installedVersion}.`
         }
         state.lastCheckResult = 'no-release'
         state.lastCheckError = null
@@ -1628,8 +1689,8 @@ class IntelUpdater {
         const preparedNow = await this.isPreparedApp(source.version)
         await this.log(`check finished: ${source.version} already downloaded; ${preparedNow ? 'prepared' : 'preparing the replacement'}`)
         return preparedNow
-          ? `Update ${source.version} is already downloaded and prepared. Click the update entry in the DSH sidebar to quit and restart DSH immediately. Installed on disk is still ${installedVersion}.`
-          : `Update ${source.version} is already downloaded; preparing the replacement in the background. The update entry will appear in the sidebar when it is ready. Installed on disk is still ${installedVersion}.`
+          ? `Update ${source.version} is already downloaded and prepared. Click Install and Restart in Settings > General > Version and updates to quit and restart DSH immediately. Installed on disk is still ${installedVersion}.`
+          : `Update ${source.version} is already downloaded; preparing the replacement in the background. The action button will appear in Settings > General > Version and updates when it is ready. Installed on disk is still ${installedVersion}.`
       }
 
       const checksums = parseChecksums(await this.fetchText(candidate.sums.browser_download_url))
@@ -1698,7 +1759,7 @@ class IntelUpdater {
       await this.log(`downloaded and verified ${source.version} (${candidate.tag}) at ${destination}`)
 
       await this.log(`check finished: ${source.version} downloaded; preparing the replacement in the background`)
-      return `Update ${source.version} (${candidate.tag}, commit ${source.commit.slice(0, 12)}) downloaded and verified. Preparing the replacement in the background; the sidebar update entry will appear when it is ready. Installed on disk is still ${installedVersion}.`
+      return `Update ${source.version} (${candidate.tag}, commit ${source.commit.slice(0, 12)}) downloaded and verified. Preparing the replacement in the background; the action button will appear when it is ready. Installed on disk is still ${installedVersion}.`
     } catch (error) {
       state.lastCheckResult = 'error'
       state.lastCheckError = errorText(error)
@@ -1714,7 +1775,8 @@ class IntelUpdater {
     const state = await this.readState()
     const runtimeVersion = await this.getCurrentVersion()
     const installedVersion = (await this.getDiskVersion()) ?? runtimeVersion
-    await this.reconcileState(state, runtimeVersion, installedVersion)
+    const policy = await this.getReleasePolicy()
+    await this.reconcileState(state, runtimeVersion, installedVersion, policy)
     if (state.pendingRestartVersion !== null) {
       await this.writeState(state)
       return `Update ${state.pendingRestartVersion} is already installed on disk; quit and relaunch DSH to finish. Nothing was cancelled.`
@@ -1750,7 +1812,8 @@ class IntelUpdater {
     const state = await this.readState()
     const runtimeVersion = await this.getCurrentVersion()
     const installedVersion = (await this.getDiskVersion()) ?? runtimeVersion
-    await this.reconcileState(state, runtimeVersion, installedVersion)
+    const policy = await this.getReleasePolicy()
+    await this.reconcileState(state, runtimeVersion, installedVersion, policy)
     if (state.pendingRestartVersion !== null) {
       await this.writeState(state)
       return `Update ${state.pendingRestartVersion} is already installed on disk; quit and relaunch DSH to finish.`
@@ -1771,7 +1834,7 @@ class IntelUpdater {
     if (state.preparePid !== null) {
       if (isHelperAlive(Number(state.preparePid))) {
         await this.writeState(state)
-        return `Update ${version} is still being prepared; the sidebar update entry will be available when it is ready.`
+        return `Update ${version} is still being prepared; the action button will be available when it is ready.`
       }
       state.preparePid = null
     }
@@ -1780,14 +1843,14 @@ class IntelUpdater {
     state.cancelledVersion = null
     state.lastCheckError = null
     try {
-      const started = await this.ensureHelper(state, installedVersion)
+      const started = await this.ensureHelper(state, installedVersion, policy)
       if (!started) {
         const preparedNow = await this.isPreparedApp(version)
         if (!preparedNow) await this.ensurePreparation(state, installedVersion)
         await this.writeState(state)
         return preparedNow
           ? `Update ${version} is not ready to install yet; run intel_updater_check to refresh the update state.`
-          : `Update ${version} is still being prepared; the sidebar update entry will be available when it is ready.`
+          : `Update ${version} is still being prepared; the action button will be available when it is ready.`
       }
       await this.writeState(state)
       await this.log(`user requested installation of ${version}`)
@@ -1836,27 +1899,6 @@ class IntelUpdater {
     } catch (error) {
       await this.log(`disable cleanup failed: ${errorText(error)}`)
     }
-  }
-
-  async setUseAlphaSetting(value, editor, entry) {
-    if (editor === undefined || editor === null) throw new Error('Configuration cannot be saved in this profile')
-    if (entry === undefined || entry === null) throw new Error('Configuration entry is unavailable')
-    if (this.settings.useAlpha === value) {
-      return `Alpha versions are already ${value ? 'enabled' : 'disabled'}.`
-    }
-    const state = await this.readState()
-    if (state.helperPid !== null && isHelperAlive(Number(state.helperPid))) {
-      throw new Error('Cannot change alpha settings while an update installation is in progress')
-    }
-    await editor.edit(entry, (current) => ({ ...current, useAlpha: value }))
-    await this.log(`alpha prerelease updates ${value ? 'enabled' : 'disabled'}`)
-    if ((this.settings.useAlpha === true) !== value) {
-      await this.log(`useAlpha was saved as ${value}, but the live value is ${this.settings.useAlpha}; configuration may need a reload`)
-    }
-    await this.refreshAfterSettingsChange()
-    return value
-      ? 'Alpha versions enabled; checking for the latest release now.'
-      : 'Alpha versions disabled; checking for stable releases now.'
   }
 
   async refreshAfterSettingsChange() {
@@ -1910,7 +1952,7 @@ export function apply(ctx, config = {}) {
 
   const statusTool = {
     name: 'intel_updater_status',
-    description: 'Show the DSH Intel Mac updater state: running and on-disk DSH versions, pending restart, whether alpha/prerelease versions are included, latest checked DSH release, downloaded and prepared update state, helper processes, backup path, last apply result, plus the updater plugin version, its own update settings and latest plugin release.',
+    description: 'Show the DSH Intel Mac updater state: running and on-disk DSH versions, pending restart, the native update channel and whether prerelease versions are included, latest checked DSH release, downloaded and prepared update state, helper processes, backup path, last apply result, plus the updater plugin version, its own update settings and latest plugin release.',
     parameters: noArguments(),
     output: textOutput(),
     host: 'independent',
@@ -1920,7 +1962,7 @@ export function apply(ctx, config = {}) {
 
   const checkTool = {
     name: 'intel_updater_check',
-    description: 'Check the configured GitHub repository now for a newer Intel macOS DSH release, automatically download and verify it, and prepare the replacement app in the background. Stable releases are preferred by default; alpha, beta, and rc prereleases are included only when useAlpha is enabled. Preparing does not install, quit, or restart DSH; the user starts installation by clicking the update entry in the DSH sidebar. Updates are unsigned and not notarized. May download hundreds of megabytes.',
+    description: 'Check the configured GitHub repository now for a newer Intel macOS DSH release, automatically download and verify it, and prepare the replacement app in the background. The native Desktop update channel controls version filtering: stable accepts only stable releases, while develop and unlocked nightly include alpha, beta, and rc prereleases. Preparing does not install, quit, or restart DSH; the user starts installation by clicking Install and Restart in Settings > General > Version and updates. Updates are unsigned and not notarized. May download hundreds of megabytes.',
     parameters: noArguments(),
     output: textOutput(),
     host: 'independent',
@@ -2070,20 +2112,9 @@ export function apply(ctx, config = {}) {
             sendJson(res, 403, { ok: false, error: 'Missing updater request header' })
             return
           }
-          if (pathname === '/dsh-intel-updater/use-alpha') {
-            let body
-            try {
-              body = await readJsonBody(req)
-            } catch (error) {
-              sendJson(res, 400, { ok: false, error: errorText(error) })
-              return
-            }
-            if (body === null || typeof body !== 'object' || typeof body.useAlpha !== 'boolean') {
-              sendJson(res, 400, { ok: false, error: 'useAlpha must be a boolean' })
-              return
-            }
-            const message = await updater.setUseAlphaSetting(body.useAlpha, ctx.get('configEditor'), ctx.fiber?.entry)
-            sendJson(res, 200, { ok: true, message, status: await updater.getPublicStatus() })
+          if (pathname === '/dsh-intel-updater/channel-changed') {
+            await updater.refreshAfterSettingsChange()
+            sendJson(res, 200, { ok: true, message: 'Native update channel change observed.', status: await updater.getPublicStatus() })
             return
           }
           if (pathname === '/dsh-intel-updater/check') {

@@ -11,10 +11,6 @@ window.__ModuleLoader__.load({
     const ROUTE = '/dsh-intel-updater'
     const zh = {
       title: 'DSH Intel Mac 更新',
-      intro: '这里只管理 DSH 应用本身的更新。插件启用时会自动检查 GitHub Releases，并在发现新版本后下载、校验，再在后台准备好替换应用。默认只考虑正式版，跳过 alpha、beta、rc 等预发布版本；可在下方开启“使用 Alpha 版本”。准备好后侧栏会出现更新入口，点击后 DSH 会退出、替换应用并自动重新打开。插件自身的更新设置位于 插件 → DSH Intel Mac 更新 → 设置。',
-      running: '正在运行',
-      onDisk: '磁盘上的应用',
-      latest: '最新版本',
       check: '检查更新',
       checking: '正在检查更新…',
       checkingDetail: '正在检查 GitHub Releases 中的新版本。',
@@ -29,21 +25,9 @@ window.__ModuleLoader__.load({
       preparingUpdate: '正在准备更新…',
       preparingDetail: '正在后台准备 {version} 的替换应用。',
       installingSidebar: '正在准备重启…',
-      useAlpha: '使用 Alpha 版本',
-      useAlphaHint: '关闭时只考虑正式版，跳过 alpha、beta、rc 等预发布版本；开启后也接收预发布版本。',
-      loading: '正在读取更新状态…',
-      notChecked: '尚未检查更新。',
-      upToDate: '已是最新版本（{version}）。',
-      downloading: '发现新版本 {version}，正在自动下载并校验…',
       preparing: '新版本 {version} 已下载，正在后台准备替换应用；准备好后侧栏会出现更新入口。',
-      updateReady: '新版本 {version} 已准备好。点击侧栏的更新按钮安装。',
-      updateReadyAuto: '新版本 {version} 已准备好。点击侧栏的更新按钮后，DSH 会立即退出并自动重启完成更新。',
       installing: '已开始安装 {version}，退出并重新打开 DSH 后完成。',
       installingAuto: '已开始安装 {version}，DSH 将自动退出并重启。',
-      pendingRestart: '{version} 已安装到磁盘，请退出并重新打开 DSH 完成更新。',
-      cancelled: '已取消版本 {version} 的自动下载；点击“检查更新”可以重试。',
-      noRelease: '没有找到完整的 Intel Mac 版本。',
-      noStableRelease: '没有找到正式版 Release，已跳过预发布版本；开启“使用 Alpha 版本”后将包含这些版本。',
       checkFailed: '检查更新失败。',
       pluginUpdate: '插件更新',
       pluginUpdateIntro: '这里只更新 DSH Intel Mac 更新插件本身，而不是 DSH 应用。更新来自该插件的 GitHub Release；关闭“自动更新插件”时，需要手动点击“更新插件”。',
@@ -56,16 +40,11 @@ window.__ModuleLoader__.load({
       pluginNotChecked: '尚未检查插件更新。',
       pluginUpToDate: '插件已是最新版本。',
       pluginAvailable: '插件新版本 {version} 可用。',
-      pluginAutoUpdateOn: '插件自动更新已开启。',
-      pluginAutoUpdateOff: '插件自动更新已关闭。',
+      providedBy: '更新由 DSH Intel Mac 更新插件（dsh-intel-updater）提供',
       unknown: '未知',
     }
     const en = {
       title: 'DSH Intel Mac updates',
-      intro: 'This section manages updates for the DSH app only. While this plugin is enabled, it checks GitHub Releases automatically, downloads and verifies new Intel builds, and prepares the replacement app in the background. By default only stable releases are considered; alpha, beta, and rc prereleases are skipped unless “Use alpha versions” is enabled below. Once the update is ready, an update entry appears in the sidebar; clicking it makes DSH quit, replace the app, and reopen automatically. The plugin’s own update settings live in Plugins → DSH Intel Mac updater → Settings.',
-      running: 'Running',
-      onDisk: 'On-disk app',
-      latest: 'Latest release',
       check: 'Check for updates',
       checking: 'Checking for updates…',
       checkingDetail: 'Checking GitHub Releases for a new version.',
@@ -80,21 +59,9 @@ window.__ModuleLoader__.load({
       preparingUpdate: 'Preparing update…',
       preparingDetail: 'Preparing the replacement app for {version} in the background.',
       installingSidebar: 'Preparing to restart…',
-      useAlpha: 'Use alpha versions',
-      useAlphaHint: 'When off, only stable releases are considered; alpha, beta, and rc prereleases are skipped. Turn on to include prereleases.',
-      loading: 'Reading update status…',
-      notChecked: 'Updates have not been checked yet.',
-      upToDate: 'Up to date ({version}).',
-      downloading: 'New version {version} found; downloading and verifying…',
       preparing: 'Version {version} is downloaded; preparing the replacement in the background. An update entry will appear in the sidebar when it is ready.',
-      updateReady: 'Version {version} is ready. Click the update entry in the sidebar to install it.',
-      updateReadyAuto: 'Version {version} is ready. Click the update entry in the sidebar; DSH will quit and restart immediately.',
       installing: 'Installing {version}; quit and reopen DSH to finish.',
       installingAuto: 'Installing {version}; DSH will quit and restart automatically.',
-      pendingRestart: '{version} is installed on disk. Quit and reopen DSH to finish the update.',
-      cancelled: 'Automatic download of {version} was cancelled. Check for updates to retry.',
-      noRelease: 'No complete Intel Mac release was found.',
-      noStableRelease: 'No stable release was found; prereleases were skipped. Turn on “Use alpha versions” to include them.',
       checkFailed: 'Checking for updates failed.',
       pluginUpdate: 'Plugin update',
       pluginUpdateIntro: 'This updates only the DSH Intel Mac updater plugin itself, not the DSH app. Updates come from the plugin’s GitHub Releases. With “Auto-update plugin” off, click Update plugin manually.',
@@ -107,8 +74,7 @@ window.__ModuleLoader__.load({
       pluginNotChecked: 'Plugin updates have not been checked yet.',
       pluginUpToDate: 'The plugin is up to date.',
       pluginAvailable: 'Plugin version {version} is available.',
-      pluginAutoUpdateOn: 'Plugin auto-update is on.',
-      pluginAutoUpdateOff: 'Plugin auto-update is off.',
+      providedBy: 'Updates provided by the DSH Intel Mac updater plugin (dsh-intel-updater)',
       unknown: 'unknown',
     }
 
@@ -289,37 +255,44 @@ window.__ModuleLoader__.load({
         cursor: not-allowed;
         opacity: 0.4;
       }
-      .dsi-update-item {
+      .dsi-update-actions {
         display: flex;
         flex-direction: column;
-        gap: 14px;
+        align-items: flex-end;
+        gap: 10px;
         min-width: 0;
-        padding: 16px 0;
-        color: var(--dsw-alias-label-primary);
+        padding: 16px 0 0;
       }
-      .dsi-update-title {
-        font-size: 14px;
-        line-height: 22px;
-        font-weight: 400;
-        color: var(--dsw-alias-label-primary);
+      .dsi-update-action-row {
+        display: flex;
+        justify-content: flex-end;
+        width: 100%;
       }
-      .dsi-update-desc {
-        margin-top: 4px;
+      .dsi-button-primary {
+        border-color: transparent;
+        background: var(--dsw-alias-button-primary-fill);
+        color: var(--dsw-alias-label-primary-foreground);
+      }
+      @media (hover: hover) {
+        .dsi-button-primary:hover:not(:disabled) {
+          background: var(--dsw-alias-button-primary-hover);
+        }
+      }
+      .dsi-provider-note {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        align-self: flex-end;
+        padding: 4px 10px;
+        border: 1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 35%, transparent);
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent);
+        color: var(--dsw-alias-brand-primary);
         font-size: 12px;
+        font-weight: 600;
         line-height: 18px;
-        color: var(--dsw-alias-label-tertiary);
+        text-align: right;
         overflow-wrap: anywhere;
-      }
-      .dsi-rows-compact {
-        gap: 4px;
-      }
-      .dsi-rows-compact .dsi-row {
-        font-size: 12px;
-        line-height: 18px;
-      }
-      .dsi-update-item .dsi-status {
-        font-size: 12px;
-        line-height: 18px;
       }
       .dsi-indicator-wrap {
         display: flex;
@@ -417,6 +390,7 @@ window.__ModuleLoader__.load({
       let active = false
       let timer = null
       let sequence = 0
+      let channelSubscription = null
       const emit = () => { for (const listener of [...listeners]) listener() }
       const set = (patch) => { snapshot = { ...snapshot, ...patch }; emit() }
       const refresh = async () => {
@@ -460,6 +434,22 @@ window.__ModuleLoader__.load({
           set({ action: null })
         }
       }
+      const notifyChannelChanged = async () => {
+        try {
+          const headers = { accept: 'application/json', 'x-dsh-intel-updater': '1' }
+          const response = await fetch(`${ROUTE}/channel-changed`, { method: 'POST', credentials: 'same-origin', headers })
+          const data = await response.json().catch(() => ({}))
+          if (response.ok && data.status !== null && typeof data.status === 'object') {
+            set({ status: data.status, loading: false, error: null, errorAction: null })
+          } else {
+            await refresh()
+          }
+        } catch {
+          // Native channel changes are best-effort; polling still picks up the new channel.
+        }
+      }
+      let channelBridge = null
+      let lastChannel = null
       return {
         getSnapshot: () => snapshot,
         subscribe: (listener) => {
@@ -473,6 +463,21 @@ window.__ModuleLoader__.load({
           timer = window.setInterval(() => {
             if (!document.hidden) void refresh()
           }, 5000)
+          const bridge = window.dshDesktop?.protocolVersion === 1 ? window.dshDesktop.updates?.channels : undefined
+          if (bridge !== undefined && typeof bridge.get === 'function') {
+            channelBridge = bridge
+            const received = (state) => {
+              const channel = state?.channel
+              if (typeof channel !== 'string' || channel === lastChannel) return
+              const initial = lastChannel === null
+              lastChannel = channel
+              if (!initial) void notifyChannelChanged()
+            }
+            void bridge.get().then(received, () => {})
+            if (typeof bridge.subscribe === 'function') {
+              try { channelSubscription = bridge.subscribe(received) } catch { /* ignore */ }
+            }
+          }
         },
         stop: () => {
           active = false
@@ -480,11 +485,16 @@ window.__ModuleLoader__.load({
             window.clearInterval(timer)
             timer = null
           }
+          if (channelBridge !== null && channelSubscription !== null) {
+            try { channelSubscription() } catch { /* ignore */ }
+          }
+          channelBridge = null
+          channelSubscription = null
+          lastChannel = null
         },
         refresh,
         check: () => post('/check', 'checking'),
         update: () => post('/update', 'updating'),
-        setUseAlpha: (useAlpha) => post('/use-alpha', 'dshSettings', { useAlpha }),
         pluginCheck: () => post('/plugin-check', 'pluginChecking'),
         pluginUpdate: () => post('/plugin-update', 'pluginUpdating'),
         setPluginAutoUpdate: (pluginAutoUpdate) => post('/plugin-auto-update', 'pluginSettings', { pluginAutoUpdate }),
@@ -510,66 +520,59 @@ window.__ModuleLoader__.load({
           return () => store.stop()
         }, 'intel-updater: status polling')
 
-        function statusText(status, snap, t) {
-          if (snap.action === 'checking') return t('checking')
-          if (snap.action === 'updating') return t('updating')
-          if (snap.action === 'dshSettings') return t('saving')
-          if (status === null) return t('loading')
-          if (status.pendingRestartVersion !== null) return t('pendingRestart', { version: status.pendingRestartVersion })
-          if (status.helperRunning) return t(status.relaunchAfterInstall ? 'installingAuto' : 'installing', { version: status.stagedVersion ?? status.latestVersion ?? '' })
-          if (status.updateReady) return t(status.relaunchAfterInstall ? 'updateReadyAuto' : 'updateReady', { version: status.stagedVersion })
-          if (status.preparingUpdate) return t('preparing', { version: status.stagedVersion ?? status.latestVersion ?? '' })
-          if (status.lastCheckResult === 'checking') return t('checking')
-          if (status.lastCheckResult === 'error') return status.lastCheckError ?? t('checkFailed')
-          if (status.latestIsNewer) return t('downloading', { version: status.latestVersion ?? '' })
-          if (status.lastCheckResult === 'cancelled') return t('cancelled', { version: status.cancelledVersion ?? '' })
-          if (status.lastCheckResult === 'up-to-date') return t('upToDate', { version: status.onDiskVersion ?? '' })
-          if (status.lastCheckResult === 'no-release') return t('noRelease')
-          if (status.lastCheckResult === 'no-stable-release') return t('noStableRelease')
-          return t('notChecked')
-        }
-
-        function UpdatesSection(props) {
+        function UpdateActionItem(props) {
           const t = props.t ?? boundT
           const snap = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
           const status = snap.status
           const checking = snap.action === 'checking' || status?.lastCheckResult === 'checking'
+          const updating = snap.action === 'updating' || status?.helperRunning === true
+          const preparing = status?.preparingUpdate === true
+          const ready = status?.updateReady === true
           const busy = snap.action !== null
-          const useAlpha = status?.useAlpha === true
-          const toggleDisabled = busy || status === null || status.helperRunning === true
-          const showError = snap.error !== null && (snap.errorAction === null || ['checking', 'updating', 'dshSettings', 'refresh'].includes(snap.errorAction))
-          return h('div', { className: 'dsi-update-item' },
-            h('div', null,
-              h('div', { className: 'dsi-update-title' }, t('title')),
-              h('div', { className: 'dsi-update-desc' }, t('intro'))),
-            h('dl', { className: 'dsi-rows dsi-rows-compact' },
-              h('div', { className: 'dsi-row' }, h('dt', null, t('running')), h('dd', null, status?.runningVersion ?? t('unknown'))),
-              h('div', { className: 'dsi-row' }, h('dt', null, t('onDisk')), h('dd', null, status?.onDiskVersion ?? t('unknown'))),
-              h('div', { className: 'dsi-row' }, h('dt', null, t('latest')), h('dd', null, status?.latestVersion ?? t('unknown')))),
-            h('p', { className: 'dsi-status', role: 'status' }, statusText(status, snap, t)),
-            showError ? h('p', { className: 'dsi-error', role: 'alert' }, snap.error) : null,
-            h('div', { className: 'dsi-setting-row' },
-              h('div', { className: 'dsi-setting-copy' },
-                h('span', { className: 'dsi-setting-label' }, t('useAlpha')),
-                h('span', { className: 'dsi-setting-desc' }, t('useAlphaHint'))),
+          const actionError = snap.error !== null && (snap.errorAction === null || ['checking', 'updating', 'refresh'].includes(snap.errorAction))
+            ? snap.error
+            : null
+          const error = actionError ?? (status?.lastCheckResult === 'error' ? (status.lastCheckError ?? t('checkFailed')) : null)
+          const version = status?.stagedVersion ?? status?.latestVersion ?? ''
+          let label = t('check')
+          let disabled = status === null || busy
+          let title = t('check')
+          let action = 'check'
+          if (updating) {
+            label = t('installingSidebar')
+            disabled = true
+            title = t(status.relaunchAfterInstall ? 'installingAuto' : 'installing', { version })
+          } else if (checking) {
+            label = t('checking')
+            disabled = true
+            title = t('checkingDetail')
+          } else if (preparing) {
+            label = t('preparingUpdate')
+            disabled = true
+            title = t('preparingDetail', { version })
+          } else if (ready) {
+            label = t(status.relaunchAfterInstall ? 'installRestart' : 'installUpdate')
+            action = 'update'
+            title = t(status.relaunchAfterInstall ? 'updateTitleAuto' : 'updateTitle')
+          }
+          if (error !== null && !updating && !checking && !preparing) title = `${title}: ${error}`
+          const onClick = () => {
+            if (disabled) return
+            if (action === 'update') void store.update().catch(() => {})
+            else void store.check().catch(() => {})
+          }
+          const spinner = updating || checking || preparing
+          return h('div', { className: 'dsi-update-actions' },
+            h('div', { className: 'dsi-update-action-row' },
               h('button', {
                 type: 'button',
-                role: 'switch',
-                className: 'dsi-switch',
-                'aria-checked': useAlpha ? 'true' : 'false',
-                'aria-label': t('useAlpha'),
-                title: t('useAlphaHint'),
-                disabled: toggleDisabled,
-                onClick: () => { void store.setUseAlpha(!useAlpha).catch(() => {}) },
-              }, h('span', { className: 'dsi-switch-thumb', 'aria-hidden': true }))),
-            h('div', { className: 'dsi-actions' },
-              h('button', {
-                type: 'button',
-                className: 'dsi-button',
-                disabled: busy || checking || status === null,
-                onClick: () => { void store.check().catch(() => {}) },
-              }, checking ? t('checking') : t('check')))
-          )
+                className: action === 'update' ? 'dsi-button dsi-button-primary' : 'dsi-button',
+                disabled,
+                title,
+                onClick,
+              }, spinner ? h(SpinnerIcon, { size: 14 }) : null, label)),
+            h('div', { className: 'dsi-provider-note', role: 'note' }, t('providedBy')),
+            error === null || updating || checking || preparing ? null : h('p', { className: 'dsi-error', role: 'alert' }, error))
         }
 
         function PluginSettings(props) {
@@ -704,11 +707,11 @@ window.__ModuleLoader__.load({
 
         ctx.slots.inject('settings.general.group.updates.item', () => ctx.slots.register({
           name: 'settings.general.group.updates.item',
-          id: 'intel-updater',
-          order: 90,
+          id: 'intel-updater-actions',
+          order: 110,
           label: () => boundT('title'),
           locale: NS,
-        }, UpdatesSection))
+        }, UpdateActionItem))
 
         ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
           name: 'sidebar.footer.action',
