@@ -259,16 +259,21 @@ window.__ModuleLoader__.load({
         display: flex;
         flex-direction: column;
         align-items: flex-end;
-        justify-content: center;
-        gap: 4px;
         min-width: 0;
-        height: 78px;
+        pointer-events: none;
+      }
+      .dsi-update-action-row {
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        width: 100%;
+        height: 54px;
         margin-top: -54px;
         padding: 0 0 0 190px;
         box-sizing: border-box;
         pointer-events: none;
       }
-      .dsi-update-actions .dsi-button {
+      .dsi-update-action-row .dsi-button {
         flex: none;
         pointer-events: auto;
       }
@@ -283,7 +288,9 @@ window.__ModuleLoader__.load({
         }
       }
       .dsi-provider-note {
+        align-self: flex-end;
         max-width: 100%;
+        padding: 10px 0 2px;
         color: var(--dsw-alias-brand-primary);
         font-size: 12px;
         font-weight: 500;
@@ -565,13 +572,14 @@ window.__ModuleLoader__.load({
           }
           const spinner = updating || checking || preparing
           return h('div', { className: 'dsi-update-actions' },
-            h('button', {
-              type: 'button',
-              className: action === 'update' ? 'dsi-button dsi-button-primary' : 'dsi-button',
-              disabled,
-              title,
-              onClick,
-            }, spinner ? h(SpinnerIcon, { size: 14 }) : null, label),
+            h('div', { className: 'dsi-update-action-row' },
+              h('button', {
+                type: 'button',
+                className: action === 'update' ? 'dsi-button dsi-button-primary' : 'dsi-button',
+                disabled,
+                title,
+                onClick,
+              }, spinner ? h(SpinnerIcon, { size: 14 }) : null, label)),
             h('div', { className: 'dsi-provider-note', role: 'note', title: t('providedBy') }, t('providedBy')))
         }
 
