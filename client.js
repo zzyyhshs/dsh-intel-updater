@@ -704,13 +704,13 @@ window.__ModuleLoader__.load({
 
         function checkResultText(status, snap, error, t) {
           if (status === null) return { text: t('resultLoading'), error: false }
-          if (snap.action === 'checking' || status.lastCheckResult === 'checking') return { text: t('checking'), error: false }
           if (snap.action === 'updating' || status.helperRunning) {
             return { text: t('resultInstalling', { version: status.stagedVersion ?? status.latestVersion ?? '' }), error: false }
           }
+          if (status.preparingUpdate) return { text: t('resultPreparing', { version: status.stagedVersion ?? status.latestVersion ?? '' }), error: false }
+          if (snap.action === 'checking' || status.lastCheckResult === 'checking') return { text: t('checking'), error: false }
           if (status.pendingRestartVersion !== null) return { text: t('resultPendingRestart', { version: status.pendingRestartVersion }), error: false }
           if (status.updateReady) return { text: t('resultReady', { version: status.stagedVersion ?? '' }), error: false }
-          if (status.preparingUpdate) return { text: t('resultPreparing', { version: status.stagedVersion ?? status.latestVersion ?? '' }), error: false }
           if (status.lastCheckResult === 'error') return { text: error === null ? t('checkFailed') : t('resultFailed', { error }), error: true }
           if (status.latestIsNewer || status.lastCheckResult === 'update-available') {
             return { text: t('resultDownloading', { version: status.latestVersion ?? '' }), error: false }
@@ -752,14 +752,14 @@ window.__ModuleLoader__.load({
             label = t('installingSidebar')
             disabled = true
             title = t(status.relaunchAfterInstall ? 'installingAuto' : 'installing', { version })
-          } else if (checking) {
-            label = t('checking')
-            disabled = true
-            title = t('checkingDetail')
           } else if (preparing) {
             label = t('preparingUpdate')
             disabled = true
             title = t('preparingDetail', { version })
+          } else if (checking) {
+            label = t('checking')
+            disabled = true
+            title = t('checkingDetail')
           } else if (ready) {
             label = t(status.relaunchAfterInstall ? 'installRestart' : 'installUpdate')
             action = 'update'
@@ -785,7 +785,7 @@ window.__ModuleLoader__.load({
                 disabled,
                 title,
                 onClick,
-              }, preparing && preparePercent !== null
+              }, !updating && preparing && preparePercent !== null
                 ? h(ProgressRingIcon, { size: 14, percent: preparePercent })
                 : spinner ? h(SpinnerIcon, { size: 14 }) : null, label)),
             h('div', { className: 'dsi-update-meta' },
@@ -871,8 +871,8 @@ window.__ModuleLoader__.load({
           const ready = status.updateReady === true
           let phase = null
           if (installing || updating) phase = 'installing'
-          else if (checking) phase = 'checking'
           else if (preparing) phase = 'preparing'
+          else if (checking) phase = 'checking'
           else if (ready && !(snap.error !== null && snap.errorAction === 'updating')) phase = 'ready'
           else if (status.lastCheckResult === 'error' || snap.errorAction === 'updating' || snap.errorAction === 'checking') phase = 'error'
           if (phase === null) return null
@@ -906,7 +906,7 @@ window.__ModuleLoader__.load({
           }
           const icon = errorDot
             ? h('span', { className: 'dsi-indicator-error-dot', 'aria-hidden': true })
-            : phase === 'preparing' && preparePercent !== null
+            : !installing && !updating && phase === 'preparing' && preparePercent !== null
               ? h(ProgressRingIcon, { size: 14, percent: preparePercent })
             : disabled
               ? h(SpinnerIcon, { size: 14 })
