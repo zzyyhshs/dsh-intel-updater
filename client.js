@@ -10,11 +10,9 @@ window.__ModuleLoader__.load({
     const NS = 'dshIntelUpdater'
     const ROUTE = '/dsh-intel-updater'
     const zh = {
-      title: 'DSH Intel Mac 更新',
       check: '检查更新',
       checking: '正在检查更新…',
       checkingDetail: '正在检查 GitHub Releases 中的新版本。',
-      update: '更新',
       updating: '正在更新…',
       saving: '正在保存设置…',
       updateTitle: '安装已准备好的新版本（退出 DSH 后完成）',
@@ -25,21 +23,19 @@ window.__ModuleLoader__.load({
       preparingUpdate: '正在准备更新…',
       preparingDetail: '正在后台准备 {version} 的替换应用。',
       installingSidebar: '正在准备重启…',
-      preparing: '新版本 {version} 已下载，正在后台准备替换应用；准备好后侧栏会出现更新入口。',
       installing: '已开始安装 {version}，退出并重新打开 DSH 后完成。',
       installingAuto: '已开始安装 {version}，DSH 将自动退出并重启。',
       checkFailed: '检查更新失败。',
       resultLoading: '正在读取更新状态…',
       resultNotChecked: '尚未检查更新。',
-      resultChecking: '正在检查更新…',
       resultDownloading: '发现新版本 {version}，正在下载并校验…',
       resultPreparing: '新版本 {version} 已下载，正在后台准备替换应用。',
       resultReady: '新版本 {version} 已准备好，可安装并重启。',
       resultInstalling: '正在安装 {version}，DSH 即将退出并重启。',
       resultPendingRestart: '已安装 {version}，请重启 DSH 完成更新。',
       resultUpToDate: '已是最新版本（{version}）。',
+      resultLatest: '已是最新版本。',
       resultNoRelease: '已检查，没有可用的完整 Intel Mac 版本。',
-      resultNoStableRelease: '已是最新版本。',
       resultCancelled: '已取消版本 {version} 的自动下载。',
       resultFailed: '检查更新失败：{error}',
       pluginUpdate: '插件更新',
@@ -57,11 +53,9 @@ window.__ModuleLoader__.load({
       unknown: '未知',
     }
     const en = {
-      title: 'DSH Intel Mac updates',
       check: 'Check for updates',
       checking: 'Checking for updates…',
       checkingDetail: 'Checking GitHub Releases for a new version.',
-      update: 'Update',
       updating: 'Updating…',
       saving: 'Saving settings…',
       updateTitle: 'Install the prepared update (finishes after DSH exits)',
@@ -72,21 +66,19 @@ window.__ModuleLoader__.load({
       preparingUpdate: 'Preparing update…',
       preparingDetail: 'Preparing the replacement app for {version} in the background.',
       installingSidebar: 'Preparing to restart…',
-      preparing: 'Version {version} is downloaded; preparing the replacement in the background. An update entry will appear in the sidebar when it is ready.',
       installing: 'Installing {version}; quit and reopen DSH to finish.',
       installingAuto: 'Installing {version}; DSH will quit and restart automatically.',
       checkFailed: 'Checking for updates failed.',
       resultLoading: 'Reading update status…',
       resultNotChecked: 'Not checked yet.',
-      resultChecking: 'Checking for updates…',
       resultDownloading: 'New version {version} found; downloading and verifying…',
       resultPreparing: 'Version {version} is downloaded; preparing the replacement in the background.',
       resultReady: 'Version {version} is ready; install and restart.',
       resultInstalling: 'Installing {version}; DSH will quit and restart.',
       resultPendingRestart: '{version} is installed; restart DSH to finish.',
       resultUpToDate: 'Up to date ({version}).',
+      resultLatest: 'Up to date.',
       resultNoRelease: 'Checked; no complete Intel Mac release is available.',
-      resultNoStableRelease: 'Up to date.',
       resultCancelled: 'Automatic download of {version} was cancelled.',
       resultFailed: 'Checking for updates failed: {error}',
       pluginUpdate: 'Plugin update',
@@ -575,7 +567,7 @@ window.__ModuleLoader__.load({
 
         function checkResultText(status, snap, error, t) {
           if (status === null) return { text: t('resultLoading'), error: false }
-          if (snap.action === 'checking' || status.lastCheckResult === 'checking') return { text: t('resultChecking'), error: false }
+          if (snap.action === 'checking' || status.lastCheckResult === 'checking') return { text: t('checking'), error: false }
           if (snap.action === 'updating' || status.helperRunning) {
             return { text: t('resultInstalling', { version: status.stagedVersion ?? status.latestVersion ?? '' }), error: false }
           }
@@ -594,7 +586,7 @@ window.__ModuleLoader__.load({
           if (status.lastCheckResult === 'up-to-date') {
             return { text: t('resultUpToDate', { version: status.onDiskVersion ?? status.installedVersion ?? '' }), error: false }
           }
-          if (status.lastCheckResult === 'no-stable-release') return { text: t('resultNoStableRelease'), error: false }
+          if (status.lastCheckResult === 'no-stable-release') return { text: t('resultLatest'), error: false }
           if (status.lastCheckResult === 'no-release') return { text: t('resultNoRelease'), error: false }
           if (status.lastCheckResult === 'cancelled') return { text: t('resultCancelled', { version: status.cancelledVersion ?? '' }), error: false }
           return { text: t('resultNotChecked'), error: false }
