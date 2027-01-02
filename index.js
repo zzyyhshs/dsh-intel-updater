@@ -1552,7 +1552,7 @@ class IntelUpdater {
       staged: 'update downloaded, preparing or ready to install',
       cancelled: 'cancelled by user',
       'no-release': 'no matching release',
-      'no-stable-release': 'no stable release (prereleases skipped)',
+      'no-stable-release': 'no newer stable release available (prereleases skipped)',
       error: 'failed',
     }
     const minutes = status.checkIntervalMinutes
@@ -1640,14 +1640,14 @@ class IntelUpdater {
           state.latestPublishedAt = typeof skipped.release.published_at === 'string' ? skipped.release.published_at : null
           state.latestDmgName = skipped.dmg.name
           await this.writeState(state)
-          await this.log(`check finished: no stable release; skipped prerelease ${skipped.version} because the native update channel is stable`)
-          return `No stable release was found in ${this.settings.repository}; skipped prerelease ${skipped.version} because the native update channel is stable. Switch Update channel to Development (or Nightly) in Settings > General > Version and updates to include prereleases. Installed on disk: ${installedVersion}.`
+          await this.log(`check finished: no newer stable release available; skipped prerelease ${skipped.version} because the native update channel is stable`)
+          return `Checked ${this.settings.repository}; there is no newer stable release available. Skipped prerelease ${skipped.version} because the native update channel is stable. Switch Update channel to Development (or Nightly) in Settings > General > Version and updates to include prereleases. Installed on disk: ${installedVersion}.`
         }
         state.lastCheckResult = 'no-release'
         state.lastCheckError = null
         await this.writeState(state)
         await this.log('check finished: no complete Intel x64 release found')
-        return `No complete Intel x64 release was found in ${this.settings.repository}. Installed on disk: ${installedVersion}.`
+        return `Checked ${this.settings.repository}; no complete Intel x64 release is available. Installed on disk: ${installedVersion}.`
       }
       const { candidate, source, sourceText } = found
       state.latestVersion = source.version
