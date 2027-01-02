@@ -23,7 +23,7 @@ export const inject = ['tools']
 
 const execFileAsync = promisify(execFile)
 const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url))
-const USER_AGENT = 'dsh-intel-updater/0.4.0'
+const USER_AGENT = 'dsh-intel-updater/0.5.0'
 const PLUGIN_PACKAGE_NAME = '@local/dsh-intel-updater'
 const PLUGIN_REQUIRED_FILES = [
   'index.js',

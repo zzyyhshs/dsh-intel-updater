@@ -167,4 +167,4 @@ AI 修复需要仓库 Secrets 中的 `AI_API_KEY`（或 `OPENAI_API_KEY`）和 V
 ### 版本要求
 
 - 仅支持 macOS x64（Intel）上的 DSH Desktop。
-- 当前插件版本为 `0.4.0`，`engines.dsh` 为 `^0.4.0-rc.2`。
+- 当前插件版本为 `0.5.0`，`engines.dsh` 为 `^0.4.0-rc.2`。

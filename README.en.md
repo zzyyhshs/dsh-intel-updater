@@ -167,4 +167,4 @@ The root `dsh-compatibility.json` records DSH versions verified by the plugin us
 ### Version requirements
 
 - Supports only DSH Desktop on macOS x64 (Intel).
-- Current plugin version: `0.4.0`; `engines.dsh`: `^0.4.0-rc.2`.
+- Current plugin version: `0.5.0`; `engines.dsh`: `^0.4.0-rc.2`.
