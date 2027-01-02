@@ -40,7 +40,7 @@ window.__ModuleLoader__.load({
       pluginNotChecked: '尚未检查插件更新。',
       pluginUpToDate: '插件已是最新版本。',
       pluginAvailable: '插件新版本 {version} 可用。',
-      providedBy: '更新由 DSH Intel Mac 更新插件（dsh-intel-updater）提供',
+      providedBy: '更新由 DSH Intel Mac 更新插件提供',
       unknown: '未知',
     }
     const en = {
@@ -74,7 +74,7 @@ window.__ModuleLoader__.load({
       pluginNotChecked: 'Plugin updates have not been checked yet.',
       pluginUpToDate: 'The plugin is up to date.',
       pluginAvailable: 'Plugin version {version} is available.',
-      providedBy: 'Updates provided by the DSH Intel Mac updater plugin (dsh-intel-updater)',
+      providedBy: 'Updates by DSH Intel Mac updater plugin',
       unknown: 'unknown',
     }
 
@@ -257,16 +257,20 @@ window.__ModuleLoader__.load({
       }
       .dsi-update-actions {
         display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 10px;
-        min-width: 0;
-        padding: 16px 0 0;
-      }
-      .dsi-update-action-row {
-        display: flex;
+        flex-direction: row;
+        align-items: center;
         justify-content: flex-end;
-        width: 100%;
+        gap: 8px;
+        min-width: 0;
+        height: 54px;
+        margin-top: -54px;
+        padding: 0 0 0 190px;
+        box-sizing: border-box;
+        pointer-events: none;
+      }
+      .dsi-update-actions .dsi-button {
+        flex: none;
+        pointer-events: auto;
       }
       .dsi-button-primary {
         border-color: transparent;
@@ -282,17 +286,28 @@ window.__ModuleLoader__.load({
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        align-self: flex-end;
+        flex: 0 1 auto;
+        min-width: 0;
+        max-width: 100%;
         padding: 4px 10px;
-        border: 1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 35%, transparent);
+        border: 1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 50%, transparent);
         border-radius: 999px;
-        background: color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent);
+        background: color-mix(in srgb, var(--dsw-alias-brand-primary) 16%, transparent);
         color: var(--dsw-alias-brand-primary);
         font-size: 12px;
         font-weight: 600;
         line-height: 18px;
-        text-align: right;
-        overflow-wrap: anywhere;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        pointer-events: none;
+      }
+      .dsi-provider-dot {
+        flex: none;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
       }
       .dsi-indicator-wrap {
         display: flex;
@@ -554,6 +569,10 @@ window.__ModuleLoader__.load({
             label = t(status.relaunchAfterInstall ? 'installRestart' : 'installUpdate')
             action = 'update'
             title = t(status.relaunchAfterInstall ? 'updateTitleAuto' : 'updateTitle')
+          } else if (error !== null) {
+            label = t('retryUpdate')
+            action = 'check'
+            title = t('check')
           }
           if (error !== null && !updating && !checking && !preparing) title = `${title}: ${error}`
           const onClick = () => {
@@ -563,16 +582,16 @@ window.__ModuleLoader__.load({
           }
           const spinner = updating || checking || preparing
           return h('div', { className: 'dsi-update-actions' },
-            h('div', { className: 'dsi-update-action-row' },
-              h('button', {
-                type: 'button',
-                className: action === 'update' ? 'dsi-button dsi-button-primary' : 'dsi-button',
-                disabled,
-                title,
-                onClick,
-              }, spinner ? h(SpinnerIcon, { size: 14 }) : null, label)),
-            h('div', { className: 'dsi-provider-note', role: 'note' }, t('providedBy')),
-            error === null || updating || checking || preparing ? null : h('p', { className: 'dsi-error', role: 'alert' }, error))
+            h('button', {
+              type: 'button',
+              className: action === 'update' ? 'dsi-button dsi-button-primary' : 'dsi-button',
+              disabled,
+              title,
+              onClick,
+            }, spinner ? h(SpinnerIcon, { size: 14 }) : null, label),
+            h('div', { className: 'dsi-provider-note', role: 'note', title: t('providedBy') },
+              h('span', { className: 'dsi-provider-dot', 'aria-hidden': true }),
+              t('providedBy')))
         }
 
         function PluginSettings(props) {
