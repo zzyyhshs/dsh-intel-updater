@@ -5,11 +5,13 @@ window.__ModuleLoader__.load({
   id: '@local/dsh-intel-updater',
   factory(require) {
     const React = require('react')
-    const { useSyncExternalStore } = React
+    const { useEffect, useId, useState, useSyncExternalStore } = React
+    const { createPortal } = require('react-dom')
     const h = React.createElement
     const NS = 'dshIntelUpdater'
     const ROUTE = '/dsh-intel-updater'
     const zh = {
+      title: 'DSH Intel Mac 更新',
       check: '检查更新',
       checking: '正在检查更新…',
       checkingDetail: '正在检查 GitHub Releases 中的新版本。',
@@ -53,6 +55,7 @@ window.__ModuleLoader__.load({
       unknown: '未知',
     }
     const en = {
+      title: 'DSH Intel Mac updates',
       check: 'Check for updates',
       checking: 'Checking for updates…',
       checkingDetail: 'Checking GitHub Releases for a new version.',
@@ -352,6 +355,13 @@ window.__ModuleLoader__.load({
         justify-content: center;
         padding: 4px 0 8px;
       }
+      .dsi-indicator-anchor {
+        position: relative;
+        display: flex;
+        align-items: center;
+        flex: none;
+        min-width: 0;
+      }
       .dsi-indicator {
         display: inline-grid;
         grid-template-columns: 14px max-content;
@@ -400,6 +410,47 @@ window.__ModuleLoader__.load({
       .dsi-indicator-spin {
         animation: dsi-spin 1s linear infinite;
       }
+      .dsi-tooltip {
+        position: absolute;
+        right: 0;
+        bottom: calc(100% + 8px);
+        z-index: 60;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        box-sizing: border-box;
+        width: max-content;
+        max-width: min(280px, calc(100vw - 24px));
+        padding: 3px 7px;
+        border-radius: var(--dsw-radius-sm);
+        background: var(--dsw-alias-tooltip-bg);
+        color: var(--dsw-alias-tooltip-label);
+        font-family: inherit;
+        font-size: 13px;
+        line-height: 20px;
+        white-space: pre-line;
+        overflow-wrap: break-word;
+        pointer-events: none;
+        opacity: 0;
+        visibility: hidden;
+        transition: opacity 0.15s var(--ds-ease-in-out);
+      }
+      .dsi-indicator-anchor:hover .dsi-tooltip,
+      .dsi-indicator-anchor:focus-within .dsi-tooltip,
+      .dsi-indicator-anchor[data-tooltip-open='true'] .dsi-tooltip {
+        opacity: 1;
+        visibility: visible;
+      }
+      .dsi-tooltip-provider {
+        opacity: 0.8;
+      }
+      .dsi-indicator-rail-wrap .dsi-indicator-anchor {
+        width: 36px;
+      }
+      .dsi-indicator-rail-wrap .dsi-tooltip {
+        right: auto;
+        left: 0;
+      }
       @keyframes dsi-spin {
         to { transform: rotate(360deg); }
       }
@@ -407,6 +458,16 @@ window.__ModuleLoader__.load({
         .dsi-indicator-spin {
           animation: none;
         }
+        .dsi-tooltip {
+          transition: none;
+        }
+      }
+      /* The plugin replaces DSH's built-in update indicator in the account row. */
+      div:has(> [data-slot='settings.launcher']) > button[aria-disabled]:not([data-phase]) {
+        display: none !important;
+      }
+      [data-slot='sidebar.toggle.badge'] {
+        display: none !important;
       }
     `
 
@@ -427,6 +488,46 @@ window.__ModuleLoader__.load({
       },
       h('circle', { cx: '8', cy: '8', r: '5.5', stroke: 'currentColor', strokeOpacity: '0.25', strokeWidth: '1.5' }),
       h('path', { d: 'M8 2.5a5.5 5.5 0 0 1 5.5 5.5', stroke: 'currentColor', strokeWidth: '1.5', strokeLinecap: 'round' }))
+    }
+
+    function findAccountRow() {
+      if (typeof document === 'undefined') return null
+      const launcher = document.querySelector('[data-slot="settings.launcher"]')
+      return launcher !== null && launcher !== undefined ? launcher.parentElement ?? null : null
+    }
+
+    function useAccountRowTarget(enabled) {
+      const [target, setTarget] = useState(() => (enabled ? findAccountRow() : null))
+      useEffect(() => {
+        if (!enabled) {
+          setTarget(null)
+          return undefined
+        }
+        let active = true
+        let observer = null
+        let timer = null
+        const update = () => {
+          if (!active) return
+          const next = findAccountRow()
+          setTarget((current) => (current === next ? current : next))
+          if (next !== null && observer !== null) {
+            observer.disconnect()
+            observer = null
+          }
+          if (next === null && observer === null && typeof MutationObserver !== 'undefined' && typeof document !== 'undefined' && document.body !== null) {
+            observer = new MutationObserver(update)
+            observer.observe(document.body, { childList: true, subtree: true })
+          }
+        }
+        update()
+        timer = window.setInterval(update, 1000)
+        return () => {
+          active = false
+          if (observer !== null) observer.disconnect()
+          if (timer !== null) window.clearInterval(timer)
+        }
+      }, [enabled])
+      return target
     }
 
     function createStore() {
@@ -717,10 +818,13 @@ window.__ModuleLoader__.load({
 
         function UpdateFooterButton(props) {
           const t = props.t ?? boundT
+          const wide = props.wide !== false
+          const tooltipId = useId()
+          const [tooltipOpen, setTooltipOpen] = useState(false)
           const snap = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+          const rowTarget = useAccountRowTarget(wide)
           const status = snap.status
           if (status === null) return null
-          const wide = props.wide !== false
           const installing = status.helperRunning === true
           const checking = snap.action === 'checking' || status.lastCheckResult === 'checking'
           const updating = snap.action === 'updating'
@@ -774,17 +878,32 @@ window.__ModuleLoader__.load({
             if (phase === 'error') retry()
             else void store.update().catch(() => {})
           }
-          return h('div', { className: wide ? 'dsi-indicator-wrap' : 'dsi-indicator-wrap dsi-indicator-rail-wrap' },
+          const anchor = h('div', {
+            className: 'dsi-indicator-anchor',
+            'data-tooltip-open': tooltipOpen ? 'true' : 'false',
+            onMouseEnter: () => { setTooltipOpen(true) },
+            onMouseLeave: () => { setTooltipOpen(false) },
+            onFocus: () => { setTooltipOpen(true) },
+            onBlur: () => { setTooltipOpen(false) },
+          },
             h('button', {
               type: 'button',
               className: wide ? 'dsi-indicator' : 'dsi-indicator dsi-indicator-rail',
-              title: detail,
               'aria-label': label,
-              'aria-disabled': disabled ? 'true' : undefined,
+              'aria-describedby': tooltipId,
+              'aria-disabled': disabled ? 'true' : 'false',
               onClick,
             },
             h('span', { className: 'dsi-indicator-icon', 'aria-hidden': true }, icon),
-            wide ? h('span', null, label) : null))
+            wide ? h('span', null, label) : null),
+            h('span', { className: 'dsi-tooltip', role: 'tooltip', id: tooltipId },
+              h('span', null, detail),
+              h('span', { className: 'dsi-tooltip-provider' }, t('providedBy'))))
+          if (wide) {
+            if (rowTarget !== null) return createPortal(anchor, rowTarget)
+            return h('div', { className: 'dsi-indicator-wrap' }, anchor)
+          }
+          return h('div', { className: 'dsi-indicator-wrap dsi-indicator-rail-wrap' }, anchor)
         }
 
         ctx.slots.inject('settings.general.group.updates.item', () => ctx.slots.register({
