@@ -257,12 +257,12 @@ window.__ModuleLoader__.load({
       }
       .dsi-update-actions {
         display: flex;
-        flex-direction: row;
-        align-items: center;
-        justify-content: flex-end;
-        gap: 8px;
+        flex-direction: column;
+        align-items: flex-end;
+        justify-content: center;
+        gap: 4px;
         min-width: 0;
-        height: 54px;
+        height: 78px;
         margin-top: -54px;
         padding: 0 0 0 190px;
         box-sizing: border-box;
@@ -283,31 +283,14 @@ window.__ModuleLoader__.load({
         }
       }
       .dsi-provider-note {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        flex: 0 1 auto;
-        min-width: 0;
         max-width: 100%;
-        padding: 4px 10px;
-        border: 1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 50%, transparent);
-        border-radius: 999px;
-        background: color-mix(in srgb, var(--dsw-alias-brand-primary) 16%, transparent);
         color: var(--dsw-alias-brand-primary);
         font-size: 12px;
-        font-weight: 600;
-        line-height: 18px;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        font-weight: 500;
+        line-height: 16px;
+        text-align: right;
+        overflow-wrap: anywhere;
         pointer-events: none;
-      }
-      .dsi-provider-dot {
-        flex: none;
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-        background: currentColor;
       }
       .dsi-indicator-wrap {
         display: flex;
@@ -589,9 +572,7 @@ window.__ModuleLoader__.load({
               title,
               onClick,
             }, spinner ? h(SpinnerIcon, { size: 14 }) : null, label),
-            h('div', { className: 'dsi-provider-note', role: 'note', title: t('providedBy') },
-              h('span', { className: 'dsi-provider-dot', 'aria-hidden': true }),
-              t('providedBy')))
+            h('div', { className: 'dsi-provider-note', role: 'note', title: t('providedBy') }, t('providedBy')))
         }
 
         function PluginSettings(props) {
