@@ -1641,7 +1641,7 @@ class IntelUpdater {
           state.latestDmgName = skipped.dmg.name
           await this.writeState(state)
           await this.log(`check finished: no newer stable release available; skipped prerelease ${skipped.version} because the native update channel is stable`)
-          return `Checked ${this.settings.repository}; there is no newer stable release available. Skipped prerelease ${skipped.version} because the native update channel is stable. Switch Update channel to Development (or Nightly) in Settings > General > Version and updates to include prereleases. Installed on disk: ${installedVersion}.`
+          return `Up to date. No newer stable release is available under the current update channel; skipped prerelease ${skipped.version}. Installed on disk: ${installedVersion}.`
         }
         state.lastCheckResult = 'no-release'
         state.lastCheckError = null
