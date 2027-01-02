@@ -29,6 +29,20 @@ window.__ModuleLoader__.load({
       installing: '已开始安装 {version}，退出并重新打开 DSH 后完成。',
       installingAuto: '已开始安装 {version}，DSH 将自动退出并重启。',
       checkFailed: '检查更新失败。',
+      resultLabel: '检查结果：',
+      resultLoading: '正在读取更新状态…',
+      resultNotChecked: '尚未检查更新。',
+      resultChecking: '正在检查更新…',
+      resultDownloading: '发现新版本 {version}，正在下载并校验…',
+      resultPreparing: '新版本 {version} 已下载，正在后台准备替换应用。',
+      resultReady: '新版本 {version} 已准备好，可安装并重启。',
+      resultInstalling: '正在安装 {version}，DSH 即将退出并重启。',
+      resultPendingRestart: '已安装 {version}，请重启 DSH 完成更新。',
+      resultUpToDate: '已是最新版本（{version}）。',
+      resultNoRelease: '没有找到完整的 Intel Mac 版本。',
+      resultNoStableRelease: '没有找到正式版；当前更新渠道跳过预发布版本。',
+      resultCancelled: '已取消版本 {version} 的自动下载。',
+      resultFailed: '检查更新失败：{error}',
       pluginUpdate: '插件更新',
       pluginUpdateIntro: '这里只更新 DSH Intel Mac 更新插件本身，而不是 DSH 应用。更新来自该插件的 GitHub Release；关闭“自动更新插件”时，需要手动点击“更新插件”。',
       pluginCurrentVersion: '当前插件版本',
@@ -63,6 +77,20 @@ window.__ModuleLoader__.load({
       installing: 'Installing {version}; quit and reopen DSH to finish.',
       installingAuto: 'Installing {version}; DSH will quit and restart automatically.',
       checkFailed: 'Checking for updates failed.',
+      resultLabel: 'Result: ',
+      resultLoading: 'Reading update status…',
+      resultNotChecked: 'Not checked yet.',
+      resultChecking: 'Checking for updates…',
+      resultDownloading: 'New version {version} found; downloading and verifying…',
+      resultPreparing: 'Version {version} is downloaded; preparing the replacement in the background.',
+      resultReady: 'Version {version} is ready; install and restart.',
+      resultInstalling: 'Installing {version}; DSH will quit and restart.',
+      resultPendingRestart: '{version} is installed; restart DSH to finish.',
+      resultUpToDate: 'Up to date ({version}).',
+      resultNoRelease: 'No complete Intel Mac release was found.',
+      resultNoStableRelease: 'No stable release was found; the current update channel skips prereleases.',
+      resultCancelled: 'Automatic download of {version} was cancelled.',
+      resultFailed: 'Checking for updates failed: {error}',
       pluginUpdate: 'Plugin update',
       pluginUpdateIntro: 'This updates only the DSH Intel Mac updater plugin itself, not the DSH app. Updates come from the plugin’s GitHub Releases. With “Auto-update plugin” off, click Update plugin manually.',
       pluginCurrentVersion: 'Current plugin version',
@@ -287,17 +315,39 @@ window.__ModuleLoader__.load({
           background: var(--dsw-alias-button-primary-hover);
         }
       }
-      .dsi-provider-note {
-        align-self: flex-end;
-        max-width: 100%;
+      .dsi-update-meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px 16px;
+        width: 100%;
         padding: 16px 0;
+        box-sizing: border-box;
+        pointer-events: none;
+      }
+      .dsi-check-result {
+        flex: 1 1 200px;
+        min-width: 0;
+        color: var(--dsw-alias-label-secondary);
+        font-size: 12px;
+        line-height: 16px;
+        text-align: left;
+        overflow-wrap: anywhere;
+      }
+      .dsi-check-result-error {
+        color: var(--dsw-alias-state-error-primary);
+      }
+      .dsi-provider-note {
+        flex: 0 1 auto;
+        min-width: 0;
+        max-width: 100%;
         color: var(--dsw-alias-brand-primary);
         font-size: 12px;
         font-weight: 500;
         line-height: 16px;
         text-align: right;
         overflow-wrap: anywhere;
-        pointer-events: none;
       }
       .dsi-indicator-wrap {
         display: flex;
@@ -525,6 +575,33 @@ window.__ModuleLoader__.load({
           return () => store.stop()
         }, 'intel-updater: status polling')
 
+        function checkResultText(status, snap, error, t) {
+          if (status === null) return { text: t('resultLoading'), error: false }
+          if (snap.action === 'checking' || status.lastCheckResult === 'checking') return { text: t('resultChecking'), error: false }
+          if (snap.action === 'updating' || status.helperRunning) {
+            return { text: t('resultInstalling', { version: status.stagedVersion ?? status.latestVersion ?? '' }), error: false }
+          }
+          if (status.pendingRestartVersion !== null) return { text: t('resultPendingRestart', { version: status.pendingRestartVersion }), error: false }
+          if (status.updateReady) return { text: t('resultReady', { version: status.stagedVersion ?? '' }), error: false }
+          if (status.preparingUpdate) return { text: t('resultPreparing', { version: status.stagedVersion ?? status.latestVersion ?? '' }), error: false }
+          if (status.lastCheckResult === 'error') return { text: error === null ? t('checkFailed') : t('resultFailed', { error }), error: true }
+          if (status.latestIsNewer || status.lastCheckResult === 'update-available') {
+            return { text: t('resultDownloading', { version: status.latestVersion ?? '' }), error: false }
+          }
+          if (status.lastCheckResult === 'staged') {
+            return status.stagedVersion !== null
+              ? { text: t('resultPreparing', { version: status.stagedVersion }), error: false }
+              : { text: t('resultReady', { version: status.latestVersion ?? '' }), error: false }
+          }
+          if (status.lastCheckResult === 'up-to-date') {
+            return { text: t('resultUpToDate', { version: status.onDiskVersion ?? status.installedVersion ?? '' }), error: false }
+          }
+          if (status.lastCheckResult === 'no-stable-release') return { text: t('resultNoStableRelease'), error: false }
+          if (status.lastCheckResult === 'no-release') return { text: t('resultNoRelease'), error: false }
+          if (status.lastCheckResult === 'cancelled') return { text: t('resultCancelled', { version: status.cancelledVersion ?? '' }), error: false }
+          return { text: t('resultNotChecked'), error: false }
+        }
+
         function UpdateActionItem(props) {
           const t = props.t ?? boundT
           const snap = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
@@ -571,6 +648,7 @@ window.__ModuleLoader__.load({
             else void store.check().catch(() => {})
           }
           const spinner = updating || checking || preparing
+          const result = checkResultText(status, snap, error, t)
           return h('div', { className: 'dsi-update-actions' },
             h('div', { className: 'dsi-update-action-row' },
               h('button', {
@@ -580,7 +658,13 @@ window.__ModuleLoader__.load({
                 title,
                 onClick,
               }, spinner ? h(SpinnerIcon, { size: 14 }) : null, label)),
-            h('div', { className: 'dsi-provider-note', role: 'note', title: t('providedBy') }, t('providedBy')))
+            h('div', { className: 'dsi-update-meta' },
+              h('div', {
+                className: result.error ? 'dsi-check-result dsi-check-result-error' : 'dsi-check-result',
+                role: 'status',
+                'aria-live': 'polite',
+              }, t('resultLabel'), result.text),
+              h('div', { className: 'dsi-provider-note', role: 'note', title: t('providedBy') }, t('providedBy'))))
         }
 
         function PluginSettings(props) {
