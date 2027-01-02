@@ -29,7 +29,6 @@ window.__ModuleLoader__.load({
       installing: '已开始安装 {version}，退出并重新打开 DSH 后完成。',
       installingAuto: '已开始安装 {version}，DSH 将自动退出并重启。',
       checkFailed: '检查更新失败。',
-      resultLabel: '检查结果：',
       resultLoading: '正在读取更新状态…',
       resultNotChecked: '尚未检查更新。',
       resultChecking: '正在检查更新…',
@@ -77,7 +76,6 @@ window.__ModuleLoader__.load({
       installing: 'Installing {version}; quit and reopen DSH to finish.',
       installingAuto: 'Installing {version}; DSH will quit and restart automatically.',
       checkFailed: 'Checking for updates failed.',
-      resultLabel: 'Result: ',
       resultLoading: 'Reading update status…',
       resultNotChecked: 'Not checked yet.',
       resultChecking: 'Checking for updates…',
@@ -663,7 +661,7 @@ window.__ModuleLoader__.load({
                 className: result.error ? 'dsi-check-result dsi-check-result-error' : 'dsi-check-result',
                 role: 'status',
                 'aria-live': 'polite',
-              }, t('resultLabel'), result.text),
+              }, result.text),
               h('div', { className: 'dsi-provider-note', role: 'note', title: t('providedBy') }, t('providedBy'))))
         }
 
