@@ -290,7 +290,7 @@ window.__ModuleLoader__.load({
       .dsi-provider-note {
         align-self: flex-end;
         max-width: 100%;
-        padding: 10px 0 2px;
+        padding: 16px 0;
         color: var(--dsw-alias-brand-primary);
         font-size: 12px;
         font-weight: 500;
